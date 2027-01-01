@@ -1,5 +1,5 @@
 import json
-from collections import Counter
+from collections import Counter, defaultdict, deque
 
 from .models import Call, Scenario, Trace, Violation
 
@@ -46,6 +46,17 @@ def validate(s: Scenario, t: Trace) -> list[Violation]:
     actual = [c.tool for c in logical]
     if actual != wanted and Counter(actual) == Counter(wanted):
         report("WRONG_ORDER", f"Expected {wanted}, got {actual}")
+        # Pair occurrences within each tool, preserving order for repeated tools.
+        by_tool: dict[str, deque[Call]] = defaultdict(deque)
+        for planned_call in e.calls:
+            by_tool[planned_call.tool].append(planned_call)
+        for index, observed in enumerate(logical, 1):
+            required = by_tool[observed.tool].popleft()
+            if key(required) != key(observed):
+                report(
+                    "ARGUMENT_MISMATCH",
+                    f"#{index} {observed.tool} expected {required.arguments}, got {observed.arguments}",
+                )
     else:
         for index, (a, b) in enumerate(zip(e.calls, logical), 1):
             if a.tool != b.tool:

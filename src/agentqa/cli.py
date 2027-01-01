@@ -6,6 +6,7 @@ from rich.console import Console
 
 from . import Trace, load, run, validate
 from .adapters import catalog, ollama_agent, openai_agent
+from .loader import read_json
 from .models import Answer, Call, Record
 from .reports import Case, Report, compare, levels
 from .runner import Agent, Executor
@@ -63,7 +64,7 @@ def suite(
                 raise ValueError(
                     "Use --agent openai:MODEL or ollama:MODEL with --tools"
                 )
-            definitions = catalog.validate_json(tools.read_bytes())
+            definitions = catalog.validate_python(read_json(tools))
             if not definitions or len({d.name for d in definitions}) != len(
                 definitions
             ):
@@ -78,13 +79,11 @@ def suite(
         for s in cases:
             filename = s.id + ".json"
             if replay:
-                trace = Trace.model_validate_json((replay / filename).read_bytes())
+                trace = Trace.model_validate(read_json(replay / filename))
             else:
                 current = fn
                 if demo:
-                    current = Script.model_validate_json(
-                        (demo / filename).read_bytes()
-                    ).execute
+                    current = Script.model_validate(read_json(demo / filename)).execute
                 if current is None:
                     raise ValueError("Provide --agent or --demo")
                 try:
@@ -165,8 +164,8 @@ def diff(baseline: Path, current: Path) -> None:
     """Compare two report.json files by scenario ID and violation code."""
     try:
         for line in compare(
-            Report.model_validate_json(baseline.read_bytes()),
-            Report.model_validate_json(current.read_bytes()),
+            Report.model_validate(read_json(baseline)),
+            Report.model_validate(read_json(current)),
         ):
             console.print(line)
     except (OSError, ValueError) as exc:

@@ -134,3 +134,15 @@ Model errors, invalid final answers and turn exhaustion abort the run (3).
 
 For offline adapter tests install ".[dev,openai,ollama]" and run pytest.
 The OpenAI runner uses a scripted model. Ollama uses a mock HTTP transport.
+
+## Crash lab
+
+Run the [neural routing benchmark](docs/crash-lab.md) locally.
+It trains a small classifier and checks 12 prompts under five simulated API
+conditions. No hosted model, credentials or external terminal access required.
+
+```sh
+python -m pip install -e ".[dev,lab]"
+python -m examples.crash_lab
+pytest -q tests/test_crash.py tests/test_mutations.py
+```

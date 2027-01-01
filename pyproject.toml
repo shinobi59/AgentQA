@@ -14,6 +14,7 @@ dependencies = ["pydantic>=2.10,<3", "PyYAML>=6,<7", "typer>=0.16,<1", "rich>=13
 [project.optional-dependencies]
 openai = ["openai-agents>=0.30,<0.31", "socksio>=1"]
 ollama = ["ollama>=0.6,<0.7", "socksio>=1"]
+lab = ["scikit-learn>=1.5,<2"]
 dev = ["pytest>=8", "pytest-cov", "ruff", "mypy", "types-PyYAML"]
 
 [project.scripts]

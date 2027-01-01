@@ -1,0 +1,50 @@
+[
+  {
+    "name": "get_terminal_status",
+    "description": "Look up a terminal by its exact identifier.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "terminal_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "restart_terminal",
+    "description": "Reboot a terminal only if explicitly requested.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "terminal_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "create_ticket",
+    "description": "Open a support case for a terminal.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "terminal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "terminal_id"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

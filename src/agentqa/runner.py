@@ -14,7 +14,7 @@ class Executor:
         self._indices: Counter[str] = Counter()
         self.events: list[Event] = []
 
-    def call(self, tool: str, **arguments: JsonValue) -> Result:
+    def call(self, tool: str, /, **arguments: JsonValue) -> Result:
         if len(self.events) >= 1000:
             raise RuntimeError("Demo safety limit reached")
         replies = self._responses.get(tool)

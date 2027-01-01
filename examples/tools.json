@@ -1,0 +1,12 @@
+[
+  {
+    "name": "get_terminal_status",
+    "description": "Look up a terminal by its exact identifier.",
+    "parameters": {
+      "type": "object",
+      "properties": {"terminal_id": {"type": "string"}},
+      "required": ["terminal_id"],
+      "additionalProperties": false
+    }
+  }
+]

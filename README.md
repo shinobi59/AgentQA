@@ -3,7 +3,7 @@
 Check what an agent actually executed. A convincing reply about terminal T-17
 doesn't count if the tool queried T-71.
 
-**0.0.1 · early prototype** | Python 3.11+ | No model or API key needed for the demo.
+**0.0.2 · beta** | Python 3.11+ | No model or API key needed for the demo.
 
 ## Try it from the checkout
 
@@ -73,3 +73,57 @@ ruff check .
 ruff format --check .
 mypy
 ```
+
+## Reports and regression checks
+
+Run a known broken script, then the reference agent on the same scenario.
+The first command intentionally exits 1. Open reports/before/report.html
+in a browser or collect junit.xml in your CI system.
+
+```sh
+agentqa run scenarios/QA-003.yaml --demo demo --report-dir reports/before
+python -m agentqa run scenarios/QA-003.yaml --agent examples.support:check --report-dir reports/after --fail-on critical
+agentqa compare reports/before/report.json reports/after/report.json
+```
+
+Expected change: FIXED QA-003 ARGUMENT_MISMATCH. Comparison is informational.
+It compares sets of violation codes per ID, not text, counts or severity.
+Added and removed IDs are shown separately. Keep the scenarios identical
+when comparing agents. Each pass rate uses its own suite as the denominator.
+
+Both run and replay accept --report-dir, --fail-on and --min-pass-rate.
+The severity threshold is inclusive (low by default, medium, high, critical,
+or never). Either a threshold violation or a rate below the requested
+percentage returns 1. For a rate-only gate use --fail-on never --min-pass-rate 95.
+JUnit always records all failures. Reports overwrite the three output files.
+Reports suppress some common credential patterns and omit response bodies.
+This is best-effort filtering only. Raw saved traces are unfiltered.
+
+## Optional model adapters
+
+Install only the extra you need. Replace MODEL with a tool-capable model ID.
+The examples expose just the read-only terminal lookup defined in
+examples/tools.json. The catalog is independent of test expectations.
+
+```sh
+python -m pip install -e ".[ollama]"
+agentqa run scenarios/QA-003.yaml --agent ollama:MODEL --tools examples/tools.json
+```
+
+Ollama must be running at 127.0.0.1:11434 with the model installed.
+Use a local model for offline inference. The final message must be a JSON
+object with outcome ("success" or "failure") and text.
+
+```sh
+python -m pip install -e ".[openai]"
+agentqa run scenarios/QA-003.yaml --agent openai:MODEL --tools examples/tools.json
+```
+
+OpenAI requires OPENAI_API_KEY. This sends your prompt, tool definitions
+and simulated tool outputs to the model provider and may incur charges.
+SDK tracing is disabled. Both adapters run up to eight model turns by
+default. Only tool functions dispatched through the simulator are recorded.
+Model errors, invalid final answers and turn exhaustion abort the run (3).
+
+For offline adapter tests install ".[dev,openai,ollama]" and run pytest.
+The OpenAI runner uses a scripted model. Ollama uses a mock HTTP transport.

@@ -5,7 +5,9 @@ import typer
 from rich.console import Console
 
 from . import Trace, load, run, validate
+from .adapters import catalog, ollama_agent, openai_agent
 from .models import Answer, Call, Record
+from .reports import Case, Report, compare, levels
 from .runner import Agent, Executor
 
 app = typer.Typer(no_args_is_help=True)
@@ -42,11 +44,35 @@ def suite(
     demo: Path | None = None,
     save: Path | None = None,
     replay: Path | None = None,
+    report_dir: Path | None = None,
+    fail_on: str = "low",
+    min_pass_rate: float = 0,
+    tools: Path | None = None,
 ) -> None:
-    failed = 0
+    rows: list[Case] = []
     try:
         cases = load(path)
-        fn = resolve(agent) if agent else None
+        if fail_on not in levels or not 0 <= min_pass_rate <= 100:
+            raise ValueError(
+                "Use low, medium, high, critical or never and a rate from 0 to 100"
+            )
+        fn = None
+        if tools:
+            provider, _, model = (agent or "").partition(":")
+            if provider not in ("openai", "ollama") or not model:
+                raise ValueError(
+                    "Use --agent openai:MODEL or ollama:MODEL with --tools"
+                )
+            definitions = catalog.validate_json(tools.read_bytes())
+            if not definitions or len({d.name for d in definitions}) != len(
+                definitions
+            ):
+                raise ValueError("Provide unique tool definitions")
+            fn = (openai_agent if provider == "openai" else ollama_agent)(
+                model, definitions
+            )
+        elif agent:
+            fn = resolve(agent)
         if save:
             save.mkdir(parents=True, exist_ok=True)
         for s in cases:
@@ -64,24 +90,29 @@ def suite(
                 try:
                     trace = run(s, current)
                 except Exception as exc:
-                    console.print(f"Agent error in {s.id}: {exc}")
+                    console.print(f"Agent error in {s.id}: {type(exc).__name__}")
                     raise typer.Exit(3) from exc
             issues = validate(s, trace)
             if save:
                 (save / filename).write_text(
                     trace.model_dump_json(indent=2), encoding="utf-8"
                 )
-            failed += bool(issues)
+            row = Case.capture(s, trace, issues)
+            rows.append(row)
             console.print(
-                f"{'FAIL' if issues else 'PASS'} {s.id} [{s.severity}] {s.name}"
+                f"{'FAIL' if issues else 'PASS'} {s.id} [{s.severity}] {row.name}"
             )
-            for item in issues:
+            for item in row.issues:
                 console.print(f"  {item.code}: {item.detail}")
+        report = Report(version="1", cases=rows)
+        if report_dir:
+            report.write(report_dir)
     except (OSError, ValueError, ImportError, AttributeError) as exc:
         console.print(f"Configuration error: {exc}")
         raise typer.Exit(2) from exc
+    failed = report.failed
     console.print(f"{len(cases) - failed} passed, {failed} failed")
-    if failed:
+    if report.blocked(fail_on, min_pass_rate):
         raise typer.Exit(1)
 
 
@@ -91,14 +122,53 @@ def execute(
     agent: str | None = None,
     demo: Path | None = None,
     save_traces: Path | None = None,
+    report_dir: Path | None = None,
+    fail_on: str = "low",
+    min_pass_rate: float = 0,
+    tools: Path | None = None,
 ) -> None:
     """Execute a Python agent or scripted demo."""
     if bool(agent) == bool(demo):
         raise typer.BadParameter("Choose exactly one of --agent and --demo")
-    suite(path, agent, demo, save_traces)
+    suite(
+        path,
+        agent,
+        demo,
+        save_traces,
+        report_dir=report_dir,
+        fail_on=fail_on,
+        min_pass_rate=min_pass_rate,
+        tools=tools,
+    )
 
 
 @app.command()
-def replay(path: Path, traces: Path) -> None:
+def replay(
+    path: Path,
+    traces: Path,
+    report_dir: Path | None = None,
+    fail_on: str = "low",
+    min_pass_rate: float = 0,
+) -> None:
     """Validate recorded events without running an agent."""
-    suite(path, replay=traces)
+    suite(
+        path,
+        replay=traces,
+        report_dir=report_dir,
+        fail_on=fail_on,
+        min_pass_rate=min_pass_rate,
+    )
+
+
+@app.command("compare")
+def diff(baseline: Path, current: Path) -> None:
+    """Compare two report.json files by scenario ID and violation code."""
+    try:
+        for line in compare(
+            Report.model_validate_json(baseline.read_bytes()),
+            Report.model_validate_json(current.read_bytes()),
+        ):
+            console.print(line)
+    except (OSError, ValueError) as exc:
+        console.print(f"Invalid report: {exc}")
+        raise typer.Exit(2) from exc

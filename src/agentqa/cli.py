@@ -172,3 +172,14 @@ def diff(baseline: Path, current: Path) -> None:
     except (OSError, ValueError) as exc:
         console.print(f"Invalid report: {exc}")
         raise typer.Exit(2) from exc
+
+
+@app.command()
+def check(path: Path) -> None:
+    """Check all scenario files without invoking an agent."""
+    try:
+        cases = load(path)
+    except (ValueError, OSError) as exc:
+        console.print(f"Invalid scenarios: {exc}")
+        raise typer.Exit(2) from exc
+    console.print(f"{len(cases)} valid scenarios")

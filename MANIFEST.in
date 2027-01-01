@@ -1,0 +1,6 @@
+include CHANGELOG.md CONTRIBUTING.md
+recursive-include docs *.md
+recursive-include examples *.py *.json
+recursive-include scenarios *.yaml
+recursive-include demo *.json
+recursive-include tests *.py

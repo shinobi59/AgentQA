@@ -3,14 +3,21 @@
 Check what an agent actually executed. A convincing reply about terminal T-17
 doesn't count if the tool queried T-71.
 
-**0.0.2 · beta** | Python 3.11+ | No model or API key needed for the demo.
+**0.1.0 · release candidate** | Python 3.11+ | No model or API key needed for the demo.
 
 ## Try it from the checkout
 
-From the repository root in a virtual environment:
+Use a fresh virtual environment. The distribution is named **agentqa-trace**. Do not install the unrelated agentqa package from PyPI. The Python import and command are both agentqa.
+
+[User guide](docs/guide.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+
+Clone the repository and run the offline suite:
 
 ```sh
+git clone https://github.com/shinobi59/AgentQA.git
+cd AgentQA
 python -m pip install -e ".[dev]"
+agentqa check scenarios
 agentqa run scenarios/QA-001.yaml --demo demo
 agentqa run scenarios/QA-003.yaml --demo demo
 agentqa run scenarios --demo demo --save-traces traces

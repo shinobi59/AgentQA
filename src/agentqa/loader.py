@@ -1,9 +1,26 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from .models import Scenario
+
+
+def unique(pairs: list[tuple[str, Any]]) -> dict[Any, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if not isinstance(key, str) or key in result:
+            raise ValueError(f"Invalid or duplicate key: {key}")
+        result[key] = value
+    return result
+
+
+class ScenarioLoader(yaml.SafeLoader):
+    def construct_mapping(
+        self, node: yaml.MappingNode, deep: bool = False
+    ) -> dict[Any, Any]:
+        return unique(self.construct_pairs(node, deep=deep))
 
 
 def load(path: Path) -> list[Scenario]:
@@ -12,14 +29,19 @@ def load(path: Path) -> list[Scenario]:
     for file in files:
         if file.suffix.lower() not in {".yaml", ".yml", ".json"}:
             continue
-        parse = json.loads if file.suffix.lower() == ".json" else yaml.safe_load
+
         try:
-            raw = parse(file.read_text(encoding="utf-8"))
+            data = file.read_text(encoding="utf-8")
+            raw = (
+                json.loads(data, object_pairs_hook=unique)
+                if file.suffix.lower() == ".json"
+                else yaml.load(data, Loader=ScenarioLoader)
+            )
             for item in raw if isinstance(raw, list) else [raw]:
                 s = Scenario.model_validate(item)
-                if s.id in scenarios:
+                if s.id.casefold() in scenarios:
                     raise ValueError(f"Duplicate ID {s.id}")
-                scenarios[s.id] = s
+                scenarios[s.id.casefold()] = s
         except (ValueError, yaml.YAMLError) as exc:
             raise ValueError(f"{file}: {exc}") from exc
     if not scenarios:

@@ -21,3 +21,9 @@ jobs:
       - run: pytest -q --cov=agentqa --cov-fail-under=90
       - name: Gate the reference agent on critical violations
         run: python -m agentqa run scenarios/QA-003.yaml --agent examples.support:check --fail-on critical --report-dir reports
+      - run: agentqa check scenarios
+      - name: Validate distribution metadata
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*

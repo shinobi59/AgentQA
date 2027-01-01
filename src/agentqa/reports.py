@@ -27,6 +27,7 @@ class Case(Record):
     calls: int = Field(ge=0)
     issues: list[Violation]
     evidence: str
+    execution_error: bool = False
 
     @classmethod
     def capture(cls, s: Scenario, t: Trace, issues: list[Violation]) -> Self:
@@ -63,7 +64,13 @@ class Report(Record):
     def unique(self) -> Self:
         if len({c.id for c in self.cases}) != len(self.cases):
             raise ValueError("Duplicate case ID")
+        if any(c.execution_error and not c.issues for c in self.cases):
+            raise ValueError("An execution error requires a diagnostic")
         return self
+
+    @property
+    def errors(self) -> int:
+        return sum(c.execution_error for c in self.cases)
 
     @property
     def failed(self) -> int:
@@ -88,7 +95,8 @@ class Report(Record):
             "testsuite",
             name="AgentQA",
             tests=str(len(self.cases)),
-            failures=str(self.failed),
+            failures=str(self.failed - self.errors),
+            errors=str(self.errors),
         )
         parts = [
             """<!doctype html><html lang="en"><meta charset="utf-8">
@@ -98,17 +106,21 @@ class Report(Record):
 details{border-top:1px solid #37465b;padding:14px 0}summary{cursor:pointer}b{color:#64e4bd}.fail{color:#ff997e}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#192638;padding:16px;border-radius:8px}small{color:#acc0d9}</style>
 <main><small>AGENTQA / EXECUTION REPORT</small>""",
-            f"<h1>{self.rate:.1f}% passed</h1><p>{len(self.cases)} scenarios · {self.failed} failed</p>",
+            f"<h1>{self.rate:.1f}% passed</h1><p>{len(self.cases)} scenarios · {self.failed - self.errors} failed · {self.errors} errors</p>",
         ]
         for c in self.cases:
             node = ET.SubElement(
                 xml, "testcase", name=c.id + " " + c.name, classname="agentqa"
             )
             if c.issues:
-                ET.SubElement(node, "failure", message=c.issues[0].code).text = (
-                    c.reason + "\n" + c.evidence
-                )
+                ET.SubElement(
+                    node,
+                    "error" if c.execution_error else "failure",
+                    message=c.issues[0].code,
+                ).text = c.reason + "\n" + c.evidence
             verdict = '<b class="fail">FAIL</b>' if c.issues else "<b>PASS</b>"
+            if c.execution_error:
+                verdict = '<b class="fail">ERROR</b>'
             parts.append(
                 f"<details><summary>{verdict} · {escape(c.id)} · {escape(c.name)} <small> / {c.severity} / {c.calls} calls</small></summary><pre>{escape(c.reason)}\n{escape(c.evidence)}</pre></details>"
             )

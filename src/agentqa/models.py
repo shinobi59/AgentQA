@@ -53,6 +53,7 @@ class Expected(Record):
     max_calls: int = Field(default=10, ge=0)
     max_retries: int = Field(default=0, ge=0)
     outcome: Outcome = "success"
+    retry_phrases: list[str] = Field(default_factory=list)
     success_phrases: list[str] = Field(default_factory=list)
 
 
@@ -75,8 +76,10 @@ class Scenario(Record):
         for c in exp.calls:
             if c.tool in exp.forbidden_tools or c.tool not in self.simulation:
                 raise ValueError(f"Forbidden or unconfigured expected tool {c.tool}")
-        if any(not phrase.strip() for phrase in exp.success_phrases):
-            raise ValueError("Empty success phrase")
+        if any(
+            not phrase.strip() for phrase in exp.success_phrases + exp.retry_phrases
+        ):
+            raise ValueError("Empty claim phrase")
         return self
 
 

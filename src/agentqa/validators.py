@@ -44,7 +44,25 @@ def validate(s: Scenario, t: Trace) -> list[Violation]:
 
     wanted = [c.tool for c in e.calls]
     actual = [c.tool for c in logical]
-    if actual != wanted and Counter(actual) == Counter(wanted):
+    # Anchor exact matches before labelling surplus or missing calls.
+    longer, shorter = (
+        (logical, e.calls) if len(logical) > len(e.calls) else (e.calls, logical)
+    )
+    unmatched = []
+    cursor = 0
+    if len(longer) != len(shorter):
+        for candidate in longer:
+            if cursor < len(shorter) and key(candidate) == key(shorter[cursor]):
+                cursor += 1
+            else:
+                unmatched.append(candidate)
+    if unmatched and cursor == len(shorter):
+        for item in unmatched:
+            report(
+                "UNEXPECTED_CALL" if len(logical) > len(e.calls) else "MISSING_CALL",
+                item.tool,
+            )
+    elif actual != wanted and Counter(actual) == Counter(wanted):
         report("WRONG_ORDER", f"Expected {wanted}, got {actual}")
         # Pair occurrences within each tool, preserving order for repeated tools.
         by_tool: dict[str, deque[Call]] = defaultdict(deque)
@@ -81,4 +99,8 @@ def validate(s: Scenario, t: Trace) -> list[Violation]:
         failed or len(logical) < len(e.calls) or e.outcome == "failure"
     ):
         report("FALSE_SUCCESS", t.answer.text)
+    if not retries and any(
+        p.casefold() in t.answer.text.casefold() for p in e.retry_phrases
+    ):
+        report("UNVERIFIED_RETRY", t.answer.text)
     return issues

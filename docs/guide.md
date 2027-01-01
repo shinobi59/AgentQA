@@ -106,3 +106,12 @@ outcomes. Never run untrusted agent code. Saved traces include raw payloads.
 - Missing calls: only executor calls are visible. Direct HTTP calls bypass this recorder.
 - CI: use a fresh output directory per run. See the [CI job](../.github/workflows/ci.yml)
   for an example. See the [README](../README.md) for model adapters and replay.
+
+## Checking retry claims
+
+Set `expected.retry_phrases` to a list of literal substrings such as
+`["retry failed", "retrying..."]` to flag UNVERIFIED_RETRY when no retry was
+recorded. This optional rule is case-insensitive, applies across the trace,
+and cannot distinguish a promise from a claim or understand negation.
+Keep it empty for action-only testing. Report rows marked execution_error
+count against the pass rate and appear as errors in JUnit.

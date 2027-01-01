@@ -3,7 +3,7 @@
 Use Python 3.11+ and local Ollama models that support function calling.
 Install the ollama extra and run `python -m examples.model_lab` from the checkout.
 Select model numbers in baseline-first order, e.g. 1,2. Press Enter for
-210 cases per model, s for four smoke tests or b for the 60 routing cases.
+210 cases per condition, s for four smoke tests or b for the 60 routing cases.
 The default endpoint is loopback. Only simulated tools are dispatched.
 
 | Group | Tasks | Cases | What is tested |
@@ -27,13 +27,50 @@ be an Answer JSON object. The first turn must also return an Answer.
 Invalid outputs count as errors. Three consecutive errors stop that model.
 Inspect completed counts before comparing. Totals cover completed cases only.
 
+## Experimental design
+
+The lab checks local model capabilities via Ollama before starting. Models
+without advertised tool support are skipped if capabilities are supplied.
+Older servers may omit this information. Try smoke mode first. A model must
+also follow the JSON answer contract. No models are downloaded by this runner.
+
+| Mode | Conditions | Full cases per model per round |
+| --- | --- | ---: |
+| fixed | Temperature 0, seed 17, original | 210 |
+| temperature | 0, 0.3, 0.7, 1.0 at seed 17 | 840 |
+| seed | 17 plus two extra seeds at 0.7 | 630 |
+| wording | Original and alternate at 0, seed 17 | 420 |
+| all (default) | Union of the settings above | 1470 |
+
+For seed and all modes, enter two distinct additional integers such as
+42,99 or press Enter to draw two random values once for all models and
+rounds. Every run records the selected settings, exact prompt and model digest.
+Wording mode automatically substitutes one curated equivalent per task.
+The first turn of a dialogue, IDs, expected calls and simulated API responses
+stay fixed. This is a paired design, not a full factorial grid.
+
+The dashboard and study.json compare each temperature to 0 at seed 17,
+each extra seed to 17 at 0.7, and rewrites to originals at 0. Later rounds
+also compare against round one at identical settings. Action drift compares
+ordered tool names and JSON arguments, including repeats. Answer text alone
+does not count. Verdict changes include transitions to and from ERROR.
+Action drift includes partial histories from errors. Inspect the trace before
+attributing any change to a particular factor.
+
+The leaderboard uses the intersection of (setting, round, scenario ID)
+across all selected models, including errors. Higher PASS count ranks first,
+then fewer critical failures and fewer errors. Model names break remaining ties.
+Incomplete studies are marked provisional. With no shared attempts there
+is no ranking. Timings include model loading and local system overhead.
+A single model gives a baseline only. Latency is not a hardware benchmark.
+
 ## Outputs
 
-Each model has its own results.json, report.json, report.html and junit.xml.
+Each model, condition and round has its own results.json, report.json, report.html and junit.xml.
 The top-level dashboard.html compares each selection with the first run by
 shared ID. Rates are per completed run. Reuse identical inputs and policies
 for meaningful comparisons. Search and filters affect the evidence list only.
-The runner also saves a ZIP after each model. Raw results include model text.
+The runner saves a ZIP after all scheduled runs. Raw results include model text.
 Never use confidential prompts. Issue drafts under issues/ are local Markdown.
 Review these before copying to GitHub. Nothing is posted automatically.
 
@@ -48,10 +85,9 @@ whether two identical scenario IDs were run with different policies.
 
 ## Repeatability and performance
 
-Select 1–20 rounds per model. The default is three, or 630 attempts for
-one full suite. Models alternate by round. Each attempt starts with fresh
-conversation state. Temperature 0 and seed 17 are held constant. The same
-seed measures repeatability under these settings, not sampling diversity.
+Choose 1–20 rounds (default 1). Models alternate within each condition.
+Every case starts with fresh conversation state. Repeats keep the same seed.
+Use two or more repeats for Flaky Rate.
 
 The dashboard and stability.json group reports by model name, digest and
 protocol. Each run needs a distinct run_id. Legacy reports without those

@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 from .analytics import analyze
 from .reports import Case, Report, clean
@@ -30,7 +31,9 @@ Severity: {case.severity}. Review and remove sensitive information before postin
 """
 
 
-def dashboard(reports: dict[str, Report], out: Path) -> None:
+def dashboard(
+    reports: dict[str, Report], out: Path, study: dict[str, Any] | None = None
+) -> None:
     if not reports:
         raise ValueError("Provide at least one report")
     out.mkdir(exist_ok=True, parents=True)
@@ -64,7 +67,9 @@ def dashboard(reports: dict[str, Report], out: Path) -> None:
         group = next(i for i, m in enumerate(metrics) if label in m["labels"])
         data.append(dict(label=label, rows=rows, group=group))
     payload = (
-        json.dumps({"runs": data, "metrics": metrics}, ensure_ascii=True)
+        json.dumps(
+            {"runs": data, "metrics": metrics, "study": study}, ensure_ascii=True
+        )
         .replace("<", r"\u003c")
         .replace(">", r"\u003e")
         .replace("&", r"\u0026")

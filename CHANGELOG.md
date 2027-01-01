@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Compare temperature, shared random seeds and curated prompt variants.
+- Track action and verdict changes separately and rank models on shared trials.
+- Check local tool support and export experiment settings and study.json.
+
 ## 0.3.0
 
 - Run 1–20 rounds per model and export stability.json with repeat and latency metrics.

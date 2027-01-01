@@ -3,7 +3,21 @@
 Check what an agent actually executed. A convincing reply about terminal T-17
 doesn't count if the tool queried T-71.
 
-**0.1.0 · release candidate** | Python 3.11+ | No model or API key needed for the demo.
+**0.2.0 · release candidate** | Python 3.11+ | No model or API key needed for the demo.
+
+## Local model benchmark
+
+Run 210 cases across routing, conflicting instructions, ordered actions and
+two-turn conversations. Use a local Ollama installation with tool-capable
+models. From the repository root in a fresh Python environment:
+
+```sh
+python -m pip install -e ".[ollama]"
+python -m examples.model_lab
+```
+
+Open dashboard.html in the generated folder. See the [benchmark guide](docs/model-lab.md)
+for test design, interpreting errors, and comparing previous runs.
 
 ## Try it from the checkout
 

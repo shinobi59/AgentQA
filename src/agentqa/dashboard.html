@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentQA · Run explorer</title>
+<style>
+*{box-sizing:border-box}body{background:#101820;color:#eef6fa;margin:0 auto;padding:4vw;max-width:1220px;font:16px/1.5 system-ui}h1{font-size:clamp(28px,5vw,54px);letter-spacing:-.05em;margin:10px 0 24px}small,output{color:#aac0d1}small{font:bold 13px monospace;letter-spacing:2px}button,input,select{background:#1b2a38;color:inherit;border:1px solid #405263;border-radius:9px;padding:12px;font:inherit;min-width:0}button,select,summary{cursor:pointer}button{text-align:left;flex:1;min-width:220px}button[aria-pressed=true]{border-color:#65e8c1}strong{font-size:32px;display:block}nav,section{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}input{flex:1 1 200px}i{height:6px;display:block;border-radius:4px;margin:10px 0}summary{padding:14px 0;overflow-wrap:anywhere}details{border-bottom:1px solid #304252;padding:0 6px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#192634;padding:16px;border-radius:10px}a,b,.PASS{color:#65e8c1}.FAIL{color:#ff997e}.ERROR{color:#ffd27b}code{color:#b4cde2}a{display:inline-block;margin-bottom:12px}#diff{color:#c6d6e5}select{max-width:100%}
+</style>
+<small>AGENTQA / 0.2.0</small><h1>Run explorer</h1>
+<nav id="cards"></nav><div id="diff"></div>
+<section><input id="query" placeholder="Search ID, prompt, evidence" aria-label="Search">
+<select id="status" aria-label="Verdict"><option value="">All verdicts</option><option>FAIL</option><option>ERROR</option><option>PASS</option></select>
+<select id="code" aria-label="Violation"><option value="">All violations</option></select>
+<select id="group" aria-label="Group"><option value="">All groups</option></select></section>
+<output id="count"></output><main id="cases"></main>
+<script>
+const runs=/*DATA*/;
+const el=id=>document.getElementById(id);
+function add(parent,tag,text){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
+let active=0;
+const base=new Map(runs[0].rows.map(r=>[r.id,r]));
+for(const [id,values] of [['code',runs.flatMap(m=>m.rows.flatMap(r=>r.codes))],['group',runs.flatMap(m=>m.rows.map(r=>r.id.split('-')[0]))]]){
+ for(const v of [...new Set(values)].sort())add(el(id),'option',v)
+}
+runs.forEach((m,i)=>{
+ const b=add(el('cards'),'button',m.label),n=m.rows.length,p=m.rows.filter(r=>r.status==='PASS').length,f=m.rows.filter(r=>r.status==='FAIL').length;
+ add(b,'strong',(100*p/n).toFixed(1)+'%');
+ add(b,'i','').style.background='linear-gradient(to right,#65e8c1 '+100*p/n+'%,#ff997e '+100*p/n+'% '+100*(p+f)/n+'%,#ffd27b '+100*(p+f)/n+'%)';
+ add(b,'span',p+' pass · '+f+' fail · '+(n-p-f)+' error');
+ b.onclick=()=>{active=i;render()}
+});
+function render(){
+ [...el('cards').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===active)));
+ const rows=runs[active].rows, common=rows.filter(r=>base.has(r.id));
+ const fixed=common.filter(r=>r.status==='PASS'&&base.get(r.id).status!=='PASS').length;
+ const lost=common.filter(r=>r.status!=='PASS'&&base.get(r.id).status==='PASS').length;
+ el('diff').textContent=active?'Compared with '+runs[0].label+' · '+common.length+' shared IDs · '+fixed+' newly passing · '+lost+' newly failing or errored · '+(rows.length-common.length)+' added · '+(base.size-common.length)+' absent':'Baseline · '+rows.length+' scenarios';
+ const list=el('cases');list.replaceChildren();
+ for(const r of rows){
+ if(el('status').value&&r.status!==el('status').value||el('code').value&&!r.codes.includes(el('code').value)||el('group').value&&r.id.split('-')[0]!==el('group').value||![r.id,r.name,r.detail,r.evidence].join(' ').toLowerCase().includes(el('query').value.toLowerCase()))continue;
+ const d=add(list,'details',''),s=add(d,'summary','');
+ add(s,'b',r.status+'  ').className=r.status;add(s,'code',r.id+'  ');s.append(r.name);
+ if(active&&base.has(r.id))add(d,'code','Baseline: '+base.get(r.id).status);
+ add(d,'pre',[r.detail,r.evidence].filter(Boolean).join('\n\n'));
+ if(r.draft)add(d,'a','Open issue draft ↗').href=r.draft;
+ }
+ el('count').textContent=list.childElementCount+' of '+rows.length+' scenarios';
+}
+for(const id of ['query','status','code','group'])el(id).oninput=render;
+render();
+</script></html>

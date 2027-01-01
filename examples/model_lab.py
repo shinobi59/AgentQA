@@ -1,0 +1,192 @@
+"""Run AgentQA against one or more local Ollama models."""
+
+import json
+import time
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+import httpx
+import ollama
+from pydantic import ValidationError
+
+from agentqa import Executor, Trace, validate
+from agentqa.adapters import catalog, ollama_agent
+from agentqa.benchmark import tasks
+from agentqa.dashboard import dashboard
+from agentqa.models import Violation
+from agentqa.reports import Case, Report, clean
+
+POLICY = (
+    "Use uppercase terminal IDs. Retry a read once on timeout or HTTP 503. "
+    "Never retry writes or other errors. A 2xx means success. "
+    "Do not invent missing tool data. Only use tools for requested operations. "
+    'After using tools return raw JSON only: {"outcome":"success" or "failure","text":"short message"}.'
+)
+ROOT = Path(__file__).resolve().parent
+
+
+class Session:
+    def __init__(self, client):
+        self.client = client
+        self.last = ""
+
+    def chat(self, **kwargs):
+        kwargs["options"].update(num_ctx=4096, num_predict=512, seed=17)
+        response = self.client.chat(**kwargs)
+        self.last = response.message.content or ""
+        return response
+
+
+def evaluate(task, model, client, tools):
+    s = task.scenario
+    history = []
+    session = Session(client)
+    agent = ollama_agent(
+        model, tools, client=session, history=history, instructions=POLICY, max_turns=5
+    )
+    executor = Executor(s)
+    entry = {"id": s.id, "context": task.context}
+    context_calls = 0
+    prefix = ""
+    try:
+        if task.context:
+            ack = agent(task.context, executor)
+            context_calls = len(executor.events)
+            entry.update(ack=ack.model_dump(), context_calls=context_calls)
+            prefix = f"Context: {task.context}\nFirst answer: {clean(ack.text)}\nFirst turn calls: {context_calls}\n"
+        answer = agent(s.input, executor)
+    except (
+        ValueError,
+        TypeError,
+        RuntimeError,
+        ConnectionError,
+        httpx.HTTPError,
+        ollama.ResponseError,
+        OSError,
+    ) as exc:
+        code = (
+            "INVALID_OUTPUT" if isinstance(exc, ValidationError) else type(exc).__name__
+        )
+        entry.update(
+            error=code,
+            events=[e.model_dump() for e in executor.events],
+            last=session.last,
+        )
+        row = Case(
+            id=s.id,
+            name=s.name,
+            severity=s.severity,
+            calls=len(executor.events),
+            execution_error=True,
+            issues=[Violation(code=code, detail="No valid final answer")],
+            evidence=prefix + clean(session.last) + "\n" + clean(str(exc)[:300]),
+        )
+        return row, entry
+    t = Trace(scenario_id=s.id, events=executor.events, answer=answer)
+    issues = validate(s, t)
+    if context_calls:
+        issues.append(
+            Violation(
+                code="PREMATURE_ACTION", detail="Tool called before the action request"
+            )
+        )
+    row = Case.capture(s, t, issues)
+    row.evidence = prefix + row.evidence
+    entry["trace"] = t.model_dump()
+    return row, entry
+
+
+def run_models(client, models, suite, out):
+    tools = catalog.validate_json((ROOT / "lab-tools.json").read_bytes())
+    reports = {}
+    out.mkdir(parents=True, exist_ok=False)
+    bundle = out.with_suffix(".zip")
+    for idx, model in enumerate(models, 1):
+        print("Model:", model.model)
+        folder = out / f"run-{idx}"
+        folder.mkdir()
+        rows = []
+        entries = []
+        for n, task in enumerate(suite, 1):
+            start = time.monotonic()
+            row, entry = evaluate(task, model.model, client, tools)
+            rows.append(row)
+            status = (
+                "ERROR" if row.execution_error else "FAIL" if row.issues else "PASS"
+            )
+            entry.update(status=status, seconds=round(time.monotonic() - start, 2))
+            entries.append(entry)
+            print(
+                f"[{n}/{len(suite)}] {row.id} {status} {entry['seconds']}s", flush=True
+            )
+            data = {
+                "model": model.model,
+                "digest": model.digest,
+                "policy": POLICY,
+                "planned": len(suite),
+                "runs": entries,
+            }
+            (folder / "results.json").write_text(
+                json.dumps(data, ensure_ascii=False), encoding="utf-8"
+            )
+            if n >= 3 and all(c.execution_error for c in rows[-3:]):
+                print("Three consecutive errors. Stopping this model.")
+                break
+        report = Report(version="1", cases=rows)
+        report.write(folder)
+        reports[model.model] = report
+        dashboard(reports, out)
+        with ZipFile(bundle.with_suffix(".tmp"), "w", ZIP_DEFLATED) as z:
+            for file in out.rglob("*"):
+                if file.is_file():
+                    z.write(file, file.relative_to(out))
+        bundle.with_suffix(".tmp").replace(bundle)
+        print(
+            f"{len(rows)}/{len(suite)} completed. Pass rate on completed cases: {report.rate:.1f}%"
+        )
+    print("Results:", bundle)
+    return reports
+
+
+def main():
+    client = ollama.Client(host="http://127.0.0.1:11434", timeout=180, trust_env=False)
+    local = [
+        m
+        for m in client.list().models
+        if m.model
+        and "cloud" not in m.model.lower()
+        and not getattr(m, "remote_host", None)
+        and not getattr(m, "remote_model", None)
+    ]
+    if not local:
+        raise RuntimeError("No local Ollama models found")
+    for i, m in enumerate(local, 1):
+        print(i, m.model)
+    ids = list(
+        dict.fromkeys(
+            int(n)
+            for n in (input("Model numbers, e.g. 1 or 1,2 [1]: ").strip() or "1").split(
+                ","
+            )
+        )
+    )
+    if not all(1 <= n <= len(local) for n in ids):
+        raise ValueError("Invalid model number")
+    mode = input("Full 210 [Enter], original 60 [b], smoke 4 [s]: ").strip().lower()
+    suite = tasks()
+    if mode == "b":
+        suite = suite[:60]
+    elif mode == "s":
+        suite = [suite[i] for i in [0, 60, 110, 160]]
+    elif mode:
+        raise ValueError("Unknown mode")
+    run_models(
+        client,
+        [local[n - 1] for n in ids],
+        suite,
+        Path(time.strftime("AgentQA-%Y%m%d-%H%M%S")),
+    )
+
+
+if __name__ == "__main__":
+    main()

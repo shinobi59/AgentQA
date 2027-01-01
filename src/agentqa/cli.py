@@ -182,3 +182,24 @@ def check(path: Path) -> None:
         console.print(f"Invalid scenarios: {exc}")
         raise typer.Exit(2) from exc
     console.print(f"{len(cases)} valid scenarios")
+
+
+@app.command()
+def dashboard(reports: list[Path], out: Path = Path("reports/dashboard")) -> None:
+    """Compare report.json files. Parent folder names identify runs."""
+    from .dashboard import dashboard as write_dashboard
+
+    try:
+        runs: dict[str, Report] = {}
+        for path in reports:
+            label = (
+                path.resolve().parent.name if path.name == "report.json" else path.stem
+            )
+            if label in runs:
+                raise ValueError("Use distinct folder names for reports")
+            runs[label] = Report.model_validate(read_json(path))
+        write_dashboard(runs, out)
+        console.print(str(out / "dashboard.html"))
+    except (ValueError, OSError) as exc:
+        console.print(f"Dashboard error: {exc}")
+        raise typer.Exit(2) from exc

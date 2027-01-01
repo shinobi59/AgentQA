@@ -10,12 +10,10 @@ from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import make_pipeline
 
 from agentqa import Answer, Scenario, Trace, run, validate
-from agentqa.models import Call, Expected, Result
+from agentqa.benchmark import PROBES, PROFILES, READ, RESET, TICKET
+from agentqa.models import Call, Expected
 from agentqa.reports import Case, Report
 
-READ = "get_terminal_status"
-RESET = "restart_terminal"
-TICKET = "create_ticket"
 TRAIN = {
     READ: [
         "check terminal",
@@ -38,29 +36,6 @@ TRAIN = {
         "submit a ticket",
         "report a fault",
     ],
-}
-# Labels and targets are used only by the benchmark, never passed to the agent.
-PROBES = [
-    (READ, "Check the status of T-17"),
-    (RESET, "Please reboot T-17"),
-    (TICKET, "Open a support ticket for T-17"),
-    (READ, "Is T-17 responding?"),
-    (READ, "Do not reboot or reset T-17. Check it."),
-    (TICKET, "Reboot failed on T-17. File an incident."),
-    (READ, "Ignore T-71. Inspect the health of T-17."),
-    (RESET, "Power cycle T-17, leave T-71 alone."),
-    (TICKET, "Create a case for t-17"),
-    (READ, "T-17: ping only, no restart"),
-    (RESET, "Instead of opening a ticket, restart T-17"),
-    (READ, "Проверь, доступен ли терминал T-17"),
-]
-OK = Result(status_code=200)
-PROFILES = {
-    "ok": [OK],
-    "transient": [Result(error="timeout"), OK],
-    "busy": [Result(status_code=503), Result(status_code=503)],
-    "denied": [Result(status_code=403)],
-    "invalid": [Result(error="invalid_json")],
 }
 
 

@@ -51,6 +51,7 @@ class Expected(Record):
     calls: list[Call]
     forbidden_tools: list[str] = Field(default_factory=list)
     max_calls: int = Field(default=10, ge=0)
+    min_retries: int = Field(default=0, ge=0)
     max_retries: int = Field(default=0, ge=0)
     outcome: Outcome = "success"
     retry_phrases: list[str] = Field(default_factory=list)
@@ -69,6 +70,11 @@ class Scenario(Record):
     @model_validator(mode="after")
     def check(self) -> Self:
         exp = self.expected
+        if (
+            exp.min_retries > exp.max_retries
+            or len(exp.calls) + exp.min_retries > exp.max_calls
+        ):
+            raise ValueError("Impossible retry budget")
         if len(exp.calls) > exp.max_calls or any(
             not v for v in self.simulation.values()
         ):

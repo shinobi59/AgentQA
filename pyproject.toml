@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentqa-trace"
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
 readme = "README.md"
 description = "Deterministic checks for AI tool executions"
@@ -36,3 +36,6 @@ Documentation = "https://github.com/shinobi59/AgentQA/blob/main/docs/guide.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+agentqa = ["dashboard.html"]

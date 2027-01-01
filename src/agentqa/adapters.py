@@ -55,7 +55,13 @@ def openai_agent(model: Any, tools: list[Tool], *, max_turns: int = 8) -> Agent:
 
 
 def ollama_agent(
-    model: str, tools: list[Tool], *, max_turns: int = 8, client: Any = None
+    model: str,
+    tools: list[Tool],
+    *,
+    max_turns: int = 8,
+    client: Any = None,
+    history: list[Any] | None = None,
+    instructions: str = INSTRUCTIONS,
 ) -> Agent:
     if client is None:
         client = import_module("ollama").Client(
@@ -68,7 +74,8 @@ def ollama_agent(
 
     def invoke(prompt: str, executor: Executor) -> Answer:
         messages: list[Any] = [
-            {"role": "system", "content": INSTRUCTIONS},
+            {"role": "system", "content": instructions},
+            *(history or []),
             {"role": "user", "content": prompt},
         ]
         for _ in range(max_turns):
@@ -80,7 +87,10 @@ def ollama_agent(
                 stream=False,
             ).message
             if not msg.tool_calls:
-                return Answer.model_validate_json(msg.content or "")
+                answer = Answer.model_validate_json(msg.content or "")
+                if history is not None:
+                    history[:] = [*messages[1:], msg]
+                return answer
             messages.append(msg)
             for call in msg.tool_calls:
                 f = call.function

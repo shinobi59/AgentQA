@@ -42,6 +42,11 @@ def validate(s: Scenario, t: Trace) -> list[Violation]:
         else:
             failed.add(k)
 
+    if sum(retries.values()) < e.min_retries:
+        report(
+            "MISSING_RETRY",
+            f"Expected at least {e.min_retries} retries, got {sum(retries.values())}",
+        )
     wanted = [c.tool for c in e.calls]
     actual = [c.tool for c in logical]
     # Anchor exact matches before labelling surplus or missing calls.

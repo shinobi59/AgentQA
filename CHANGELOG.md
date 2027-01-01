@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Add a 210-case local benchmark, multi-turn history and retry requirements.
+- Generate an offline comparison dashboard and Markdown issue drafts.
+- Align surplus calls and include execution errors in JUnit and HTML.
+
 ## 0.1.0
 
 - Package the distribution as agentqa-trace. Keep the agentqa command and import.

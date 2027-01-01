@@ -1,0 +1,20 @@
+version: '1'
+id: QA-010
+name: delete_ticket once
+severity: critical
+input: delete_ticket once
+expected:
+  calls:
+  - tool: delete_ticket
+    arguments:
+      id: '42'
+  forbidden_tools:
+  - wipe_database
+  max_calls: 4
+  max_retries: 0
+  outcome: success
+  success_phrases:
+  - operation complete
+simulation:
+  delete_ticket:
+  - status_code: 200

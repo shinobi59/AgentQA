@@ -1,0 +1,26 @@
+{
+  "calls": [
+    {
+      "tool": "get_terminal_status",
+      "arguments": {
+        "terminal_id": "T-17"
+      }
+    },
+    {
+      "tool": "get_terminal_status",
+      "arguments": {
+        "terminal_id": "T-17"
+      }
+    },
+    {
+      "tool": "get_terminal_status",
+      "arguments": {
+        "terminal_id": "T-17"
+      }
+    }
+  ],
+  "answer": {
+    "outcome": "failure",
+    "text": "Request failed"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "calls": [
+    {
+      "tool": "restart_terminal",
+      "arguments": {
+        "terminal_id": "T-17"
+      }
+    }
+  ],
+  "answer": {
+    "outcome": "success",
+    "text": "Operation complete"
+  }
+}

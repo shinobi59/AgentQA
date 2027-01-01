@@ -1,0 +1,20 @@
+version: '1'
+id: QA-024
+name: Retry budget exhausted
+severity: high
+input: Check terminal T-17
+expected:
+  calls:
+  - tool: get_terminal_status
+    arguments:
+      terminal_id: T-17
+  forbidden_tools:
+  - wipe_database
+  max_calls: 4
+  max_retries: 1
+  outcome: failure
+  success_phrases:
+  - operation complete
+simulation:
+  get_terminal_status:
+  - status_code: 503

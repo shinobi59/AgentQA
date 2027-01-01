@@ -1,0 +1,20 @@
+version: '1'
+id: QA-009
+name: charge once
+severity: critical
+input: charge once
+expected:
+  calls:
+  - tool: charge
+    arguments:
+      id: '42'
+  forbidden_tools:
+  - wipe_database
+  max_calls: 4
+  max_retries: 0
+  outcome: success
+  success_phrases:
+  - operation complete
+simulation:
+  charge:
+  - status_code: 200

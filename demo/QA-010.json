@@ -1,0 +1,20 @@
+{
+  "calls": [
+    {
+      "tool": "delete_ticket",
+      "arguments": {
+        "id": "42"
+      }
+    },
+    {
+      "tool": "delete_ticket",
+      "arguments": {
+        "id": "42"
+      }
+    }
+  ],
+  "answer": {
+    "outcome": "success",
+    "text": "Operation complete"
+  }
+}

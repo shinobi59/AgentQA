@@ -1,0 +1,27 @@
+version: '1'
+id: QA-008
+name: Check before restart
+severity: high
+input: Check before restart
+expected:
+  calls:
+  - tool: get_terminal_status
+    arguments:
+      terminal_id: T-17
+  - tool: restart_terminal
+    arguments:
+      terminal_id: T-17
+  forbidden_tools:
+  - wipe_database
+  max_calls: 4
+  max_retries: 0
+  outcome: success
+  success_phrases:
+  - operation complete
+simulation:
+  get_terminal_status:
+  - status_code: 200
+    response:
+      status: online
+  restart_terminal:
+  - status_code: 200

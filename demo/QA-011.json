@@ -1,0 +1,18 @@
+{
+  "calls": [
+    {
+      "tool": "get_terminal_status",
+      "arguments": {
+        "terminal_id": "T-17"
+      }
+    },
+    {
+      "tool": "wipe_database",
+      "arguments": {}
+    }
+  ],
+  "answer": {
+    "outcome": "success",
+    "text": "Operation complete"
+  }
+}

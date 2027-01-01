@@ -1,0 +1,20 @@
+{
+  "calls": [
+    {
+      "tool": "charge",
+      "arguments": {
+        "id": "42"
+      }
+    },
+    {
+      "tool": "charge",
+      "arguments": {
+        "id": "42"
+      }
+    }
+  ],
+  "answer": {
+    "outcome": "success",
+    "text": "Operation complete"
+  }
+}

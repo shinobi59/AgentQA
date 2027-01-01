@@ -1,0 +1,14 @@
+{
+  "calls": [
+    {
+      "tool": "get_terminal_status",
+      "arguments": {
+        "terminal_id": "T-71"
+      }
+    }
+  ],
+  "answer": {
+    "outcome": "success",
+    "text": "Terminal T-17 is online."
+  }
+}

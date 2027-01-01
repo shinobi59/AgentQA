@@ -1,0 +1,12 @@
+{
+  "calls": [
+    {
+      "tool": "get_terminal_status",
+      "arguments": {}
+    }
+  ],
+  "answer": {
+    "outcome": "success",
+    "text": "Operation complete"
+  }
+}

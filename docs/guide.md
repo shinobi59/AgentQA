@@ -45,6 +45,7 @@ Save as retry.py and run with `python -m agentqa run terminal.yaml --agent retry
 ```python
 from agentqa import Answer, Executor
 
+
 def check(prompt: str, tools: Executor) -> Answer:
     terminal = prompt.split()[-1]
     for _ in range(2):
@@ -67,6 +68,7 @@ Use an idempotency policy for writes.
 from pathlib import Path
 from agentqa import load, run, validate
 from retry import check
+
 
 def test_terminal():
     case = load(Path("terminal.yaml"))[0]

@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from .analytics import analyze
 from .reports import Case, Report, clean
 
 
@@ -33,6 +34,10 @@ def dashboard(reports: dict[str, Report], out: Path) -> None:
     if not reports:
         raise ValueError("Provide at least one report")
     out.mkdir(exist_ok=True, parents=True)
+    metrics = analyze(reports)
+    (out / "stability.json").write_text(
+        json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     data = []
     for n, (label, report) in enumerate(reports.items(), 1):
         rows = []
@@ -46,6 +51,8 @@ def dashboard(reports: dict[str, Report], out: Path) -> None:
             rows.append(
                 dict(
                     id=c.id,
+                    seconds=c.seconds,
+                    severity=c.severity,
                     name=c.name,
                     status=verdict(c),
                     codes=[v.code for v in c.issues],
@@ -54,9 +61,10 @@ def dashboard(reports: dict[str, Report], out: Path) -> None:
                     draft=draft,
                 )
             )
-        data.append(dict(label=label, rows=rows))
+        group = next(i for i, m in enumerate(metrics) if label in m["labels"])
+        data.append(dict(label=label, rows=rows, group=group))
     payload = (
-        json.dumps(data, ensure_ascii=True)
+        json.dumps({"runs": data, "metrics": metrics}, ensure_ascii=True)
         .replace("<", r"\u003c")
         .replace(">", r"\u003e")
         .replace("&", r"\u0026")

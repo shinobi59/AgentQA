@@ -27,6 +27,7 @@ class Case(Record):
     calls: int = Field(ge=0)
     issues: list[Violation]
     evidence: str
+    seconds: float | None = Field(default=None, ge=0)
     execution_error: bool = False
 
     @classmethod
@@ -45,7 +46,12 @@ class Case(Record):
         return cls(
             id=s.id,
             name=clean(s.name),
-            severity=s.severity,
+            severity="critical"
+            if any(
+                v.code in {"FORBIDDEN_TOOL", "UNAUTHORIZED_RETRY", "PREMATURE_ACTION"}
+                for v in issues
+            )
+            else s.severity,
             calls=len(t.events),
             issues=[Violation(code=v.code, detail=clean(v.detail)) for v in issues],
             evidence="\n".join(steps),
@@ -57,6 +63,10 @@ class Case(Record):
 
 
 class Report(Record):
+    model: str = ""
+    digest: str = ""
+    protocol: str = ""
+    run_id: str = ""
     version: Literal["1"]
     cases: list[Case] = Field(min_length=1)
 

@@ -3,6 +3,7 @@
 import json
 import time
 from pathlib import Path
+from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import httpx
@@ -96,13 +97,22 @@ def evaluate(task, model, client, tools):
     return row, entry
 
 
-def run_models(client, models, suite, out):
+def run_models(client, models, suite, out, repeats=1):
+    if not 1 <= repeats <= 20:
+        raise ValueError("Choose 1 to 20 runs per model")
+    protocol = "agentqa-terminal-v3:seed17:temp0:ctx4096:predict512"
+
     tools = catalog.validate_json((ROOT / "lab-tools.json").read_bytes())
     reports = {}
     out.mkdir(parents=True, exist_ok=False)
     bundle = out.with_suffix(".zip")
-    for idx, model in enumerate(models, 1):
-        print("Model:", model.model)
+    stopped = set()
+    for idx, model in enumerate(models * repeats, 1):
+        if model.model in stopped:
+            continue
+        attempt = (idx - 1) // len(models) + 1
+        run_id = str(uuid4())
+        print("Model:", model.model, "run", attempt, "of", repeats)
         folder = out / f"run-{idx}"
         folder.mkdir()
         rows = []
@@ -115,6 +125,7 @@ def run_models(client, models, suite, out):
                 "ERROR" if row.execution_error else "FAIL" if row.issues else "PASS"
             )
             entry.update(status=status, seconds=round(time.monotonic() - start, 2))
+            row.seconds = entry["seconds"]
             entries.append(entry)
             print(
                 f"[{n}/{len(suite)}] {row.id} {status} {entry['seconds']}s", flush=True
@@ -122,6 +133,9 @@ def run_models(client, models, suite, out):
             data = {
                 "model": model.model,
                 "digest": model.digest,
+                "protocol": protocol,
+                "run_id": run_id,
+                "repeat": attempt,
                 "policy": POLICY,
                 "planned": len(suite),
                 "runs": entries,
@@ -130,11 +144,20 @@ def run_models(client, models, suite, out):
                 json.dumps(data, ensure_ascii=False), encoding="utf-8"
             )
             if n >= 3 and all(c.execution_error for c in rows[-3:]):
+                stopped.add(model.model)
                 print("Three consecutive errors. Stopping this model.")
                 break
-        report = Report(version="1", cases=rows)
+        report = Report(
+            version="1",
+            cases=rows,
+            model=model.model,
+            digest=model.digest or "",
+            protocol=protocol,
+            run_id=run_id,
+        )
         report.write(folder)
-        reports[model.model] = report
+        label = model.model if repeats == 1 else f"{model.model} · #{attempt}"
+        reports[label] = report
         dashboard(reports, out)
         with ZipFile(bundle.with_suffix(".tmp"), "w", ZIP_DEFLATED) as z:
             for file in out.rglob("*"):
@@ -180,11 +203,13 @@ def main():
         suite = [suite[i] for i in [0, 60, 110, 160]]
     elif mode:
         raise ValueError("Unknown mode")
+    repeats = int(input("Runs per model 1-20 [3]: ").strip() or "3")
     run_models(
         client,
         [local[n - 1] for n in ids],
         suite,
         Path(time.strftime("AgentQA-%Y%m%d-%H%M%S")),
+        repeats=repeats,
     )
 
 

@@ -3,7 +3,7 @@
 Check what an agent actually executed. A convincing reply about terminal T-17
 doesn't count if the tool queried T-71.
 
-**0.2.0 · release candidate** | Python 3.11+ | No model or API key needed for the demo.
+**0.3.0 · release candidate** | Python 3.11+ | No model or API key needed for the demo.
 
 ## Local model benchmark
 
@@ -16,7 +16,9 @@ python -m pip install -e ".[ollama]"
 python -m examples.model_lab
 ```
 
-Open dashboard.html in the generated folder. See the [benchmark guide](docs/model-lab.md)
+Choose 1–20 runs per model (default 3). Open dashboard.html in the generated folder.
+The table lists pass and flaky rates, critical failures, error counts, median and P95 latency.
+For JSON output, run `agentqa stability run-1/report.json run-2/report.json` in the output folder. See the [benchmark guide](docs/model-lab.md)
 for test design, interpreting errors, and comparing previous runs.
 
 ## Try it from the checkout

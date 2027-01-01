@@ -49,6 +49,7 @@ class Trace(Record):
 
 class Expected(Record):
     calls: list[Call]
+    non_repeatable_tools: list[str] = Field(default_factory=list)
     forbidden_tools: list[str] = Field(default_factory=list)
     max_calls: int = Field(default=10, ge=0)
     min_retries: int = Field(default=0, ge=0)

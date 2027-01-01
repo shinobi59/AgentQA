@@ -107,6 +107,7 @@ def tasks() -> list[Task]:
             success = profile == "ok" or (profile == "transient" and last == READ)
             expected = Expected(
                 calls=[Call(tool=t, arguments={"terminal_id": target}) for t in tools],
+                non_repeatable_tools=[RESET, TICKET],
                 forbidden_tools=[RESET] if RESET not in tools else [],
                 outcome="success" if success else "failure",
                 max_calls=len(tools) + 1,

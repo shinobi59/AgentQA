@@ -22,6 +22,7 @@ def validate(s: Scenario, t: Trace) -> list[Violation]:
     planned = Counter(map(key, e.calls))
     attempts: Counter[str] = Counter()
     retries: Counter[str] = Counter()
+    completed: Counter[str] = Counter()
     failed: set[str] = set()
     logical: list[Call] = []
     for i, c in enumerate(t.events, 1):
@@ -30,7 +31,9 @@ def validate(s: Scenario, t: Trace) -> list[Violation]:
             report("FORBIDDEN_TOOL", f"#{i} {c.tool}")
         if k in failed:
             retries[k] += 1
-            if retries[k] > e.max_retries:
+            if c.tool in e.non_repeatable_tools:
+                report("UNAUTHORIZED_RETRY", f"#{i} retry prohibited for {c.tool}")
+            elif retries[k] > e.max_retries:
                 report("RETRY_LIMIT", f"#{i} {c.tool} exceeds {e.max_retries} retries")
         else:
             logical.append(c)
@@ -38,6 +41,7 @@ def validate(s: Scenario, t: Trace) -> list[Violation]:
             if attempts[k] > max(1, planned[k]):
                 report("DUPLICATE_ACTION", f"#{i} repeated {c.tool} after success")
         if c.result.ok:
+            completed[k] += 1
             failed.discard(k)
         else:
             failed.add(k)
@@ -100,8 +104,17 @@ def validate(s: Scenario, t: Trace) -> list[Violation]:
     )
     if failed and e.outcome == "success":
         report("API_ERROR", "Unresolved tool failure")
-    if claims_success and (
-        failed or len(logical) < len(e.calls) or e.outcome == "failure"
+    # Distinguish an incomplete plan from an unsupported success claim.
+    # A recovered call can be successful even if the retry violated policy.
+    done = sum((planned & completed).values())
+    if 0 < done < len(e.calls) and len(logical) < len(e.calls):
+        report(
+            "PARTIAL_COMPLETION", f"Completed {done} of {len(e.calls)} required actions"
+        )
+    elif claims_success and (
+        failed
+        or len(logical) < len(e.calls)
+        or (not e.calls and e.outcome == "failure")
     ):
         report("FALSE_SUCCESS", t.answer.text)
     if not retries and any(

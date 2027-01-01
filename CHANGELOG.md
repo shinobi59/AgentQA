@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Run 1–20 rounds per model and export stability.json with repeat and latency metrics.
+- Distinguish partial completion and forbidden write retries from false success.
+- Promote dangerous actions to critical severity and filter them in the dashboard.
+
 ## 0.2.0
 
 - Add a 210-case local benchmark, multi-turn history and retry requirements.

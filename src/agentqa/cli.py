@@ -203,3 +203,21 @@ def dashboard(reports: list[Path], out: Path = Path("reports/dashboard")) -> Non
     except (ValueError, OSError) as exc:
         console.print(f"Dashboard error: {exc}")
         raise typer.Exit(2) from exc
+
+
+@app.command()
+def stability(reports: list[Path]) -> None:
+    """Summarize repeated report.json files as JSON on stdout."""
+    import json
+
+    from .analytics import analyze
+
+    try:
+        batch = {
+            f"{i} {p.parent.name}": Report.model_validate(read_json(p))
+            for i, p in enumerate(reports, 1)
+        }
+        typer.echo(json.dumps(analyze(batch), indent=2))
+    except (ValueError, OSError) as exc:
+        typer.echo(f"Invalid report: {exc}", err=True)
+        raise typer.Exit(2) from exc

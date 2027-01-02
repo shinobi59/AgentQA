@@ -1,7 +1,7 @@
 """Compare complete matched trials, including action changes with unchanged verdicts."""
 
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from typing import Any
 
 from .analytics import latency
@@ -12,6 +12,52 @@ def signature(row: dict[str, Any]) -> str:
     return json.dumps(
         [[e["tool"], e["arguments"]] for e in calls], sort_keys=True, allow_nan=False
     )
+
+
+def seed_variation(trials: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Compare only seeds within the same model, round and prompt condition."""
+    groups: dict[tuple[str, str, int, float, bool], dict[int, dict[str, str]]] = (
+        defaultdict(dict)
+    )
+    for t in trials:
+        if "options" not in t:
+            continue
+        opt = t["options"]
+        key = (
+            t["model"],
+            t.get("digest", ""),
+            t["repeat"],
+            opt["temperature"],
+            opt["alternate"],
+        )
+        groups[key][opt["seed"]] = {
+            r["id"]: r["status"] for r in t["runs"] if r["status"] in ("PASS", "FAIL")
+        }
+    result = []
+    for (model, digest, repeat, temp, alt), runs in groups.items():
+        if len(runs) < 2:
+            continue
+        ids = set().union(*runs.values())
+        eligible = [i for i in ids if sum(i in run for run in runs.values()) >= 2]
+        changed = sorted(
+            i
+            for i in eligible
+            if len({run[i] for run in runs.values() if i in run}) > 1
+        )
+        result.append(
+            dict(
+                model=model,
+                digest=digest,
+                repeat=repeat,
+                temperature=temp,
+                alternate=alt,
+                seeds=sorted(runs),
+                eligible=len(eligible),
+                changed=changed,
+                rate=round(100 * len(changed) / len(eligible), 2) if eligible else None,
+            )
+        )
+    return result
 
 
 def summarize(
@@ -154,6 +200,7 @@ def summarize(
     finished = bool(models) and len(eligible) == len(models)
     return dict(
         progress=progress,
+        seed_variation=seed_variation(trials),
         complete=finished,
         models=models,
         settings=settings,

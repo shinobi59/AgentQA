@@ -153,3 +153,18 @@ def test_capabilities(monkeypatch):
     assert compatible(client, models) == [models[0], models[3]]
     with pytest.raises(ValueError):
         compatible(client, models[1:3])
+
+
+def test_seed_variation_excludes_errors_and_other_settings():
+    from agentqa.study import seed_variation
+
+    runs = []
+    for seed, temp, status in [(17, 0.7, "PASS"), (42, 0.7, "FAIL"), (99, 0.0, "PASS")]:
+        t = trial(
+            "A", str(seed), [(status, "x"), ("ERROR" if seed == 17 else "PASS", "y")]
+        )
+        t["options"] = dict(seed=seed, temperature=temp, alternate=False)
+        runs.append(t)
+    (group,) = seed_variation(runs)
+    assert group["eligible"] == 1 and group["changed"] == ["0"] and group["rate"] == 100
+    assert seed_variation(runs[:1]) == []

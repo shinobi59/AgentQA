@@ -22,7 +22,12 @@ table{border-collapse:collapse;width:100%;margin-bottom:14px}th,td{text-align:ri
 <select id="choose" aria-label="Comparison"></select>
 <div id="delta"></div>
 </article>
+<article id="variation" hidden>
+<h2>Pass / fail changes across seeds</h2>
+<p>Each scenario counts once per round. Only scenarios with PASS or FAIL at two or more seeds qualify. ERROR is excluded.</p>
+<div id="seedChanges"></div></article>
 <h2>Run metrics</h2>
+<p>Flaky rate requires at least two repeats with the same model, seed, temperature and wording. Set Repeats per condition to 2 or more.</p>
 <div style="overflow:auto"><table><thead><tr><th>Model / runs</th><th>Pass rate</th><th>Flaky rate</th><th>Critical</th><th>Errors</th><th>Median</th><th>P95</th><th>Calls</th></tr></thead><tbody id="stats"></tbody></table></div>
 <small>Flaky = both PASS and FAIL across scored repeats · Times include errors</small>
 <nav id="cards"></nav><div id="diff"></div>
@@ -52,6 +57,13 @@ if(study){
    for(const v of [m.model,m.matched,m.pass_rate+"%",m.critical,m.errors,sec(m.latency.median_s),sec(m.latency.p95_s)]) add(tr,"td",v)
  }
  if(!study.leaderboard.length)add(el("coverage"),"b"," · No common trials");
+ for(const g of study.seed_variation||[]){
+   el("variation").hidden=false;
+   const box=add(el("seedChanges"),"details","");
+   const rate=g.eligible?g.rate+"% ("+g.changed.length+"/"+g.eligible+")":"No scored pairs";
+   add(box,"summary",g.model+" · "+rate+" · seeds "+g.seeds.join(", ")+" · T="+g.temperature+(g.alternate?" alternate":" original")+" · round "+g.repeat);
+   add(box,"pre",g.changed.join("  ")||(g.eligible?"No changes":"No scored pairs"));
+ }
  const models=study.progress||[];
  for(const m of models)for(const c of m.conditions||[]){
    const tr=add(el("seeds"),"tr","");
@@ -91,7 +103,7 @@ if(study){
 }
 metrics.forEach(m=>{
  const tr=add(el('stats'),'tr','');tr.title=m.digest+' '+m.protocol;
- const flaky=m.flaky_rate===null?'N/A':m.flaky_rate+'% ('+m.flaky_ids.length+'/'+m.eligible+')';
+ const flaky=m.flaky_rate===null?(m.runs<2?'1 run only':'No scored pairs'):m.flaky_rate+'% ('+m.flaky_ids.length+'/'+m.eligible+')';
  for(const value of [m.model+' · '+m.protocol.split(':').at(-1)+' × '+m.runs,m.pass_rate+'%',flaky,m.critical,m.errors,sec(m.latency.median_s),sec(m.latency.p95_s),m.calls])add(tr,'td',value);
 });
 const base=new Map(runs[0].rows.map(r=>[r.id,r]));

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Check recorded actions on invalid answers and expose validate_actions.
+- Re-score completed lab runs offline with --replay.
+- Split action and format accuracy, compare seeds and inspect violations by scenario.
+
 ## 0.4.1
 
 - Continue after malformed answers and flag tool calls printed in prose.

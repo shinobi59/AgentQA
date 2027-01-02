@@ -1,6 +1,7 @@
 """Compare complete matched trials, including action changes with unchanged verdicts."""
 
 import json
+from collections import Counter
 from typing import Any
 
 from .analytics import latency
@@ -78,10 +79,45 @@ def summarize(
         full = bool(total and done == total)
         if full:
             eligible.append(model)
+        scored = [r for r in entries.values() if r.get("error_category") != "INFRA"]
+        counts = Counter(code for r in scored for code in set(r.get("codes", [])))
+        action_pass = sum(r.get("action_ok") is True for r in scored)
+        valid = sum(r["status"] != "ERROR" for r in scored)
+        conditions = []
+        scenarios: dict[str, Counter[str]] = {}
+        for condition in settings:
+            group = []
+            for (setting, _, sid), row in entries.items():
+                if setting != condition or row.get("error_category") == "INFRA":
+                    continue
+                group.append(row)
+                scenarios.setdefault(sid, Counter()).update(
+                    sorted(set(row.get("codes", [])))
+                )
+            conditions.append(
+                dict(
+                    condition=condition,
+                    completed=len(group),
+                    passed=sum(r["status"] == "PASS" for r in group),
+                    actions=sum(r.get("action_ok") is True for r in group),
+                )
+            )
         progress.append(
             dict(
                 model=model,
                 completed=done,
+                conditions=conditions,
+                scenarios=scenarios,
+                violations=dict(sorted(counts.items())),
+                action_pass=action_pass,
+                valid_answers=valid,
+                action_accuracy=round(100 * action_pass / done, 2)
+                if done and all("action_ok" in r for r in scored)
+                else None,
+                format_accuracy=round(100 * valid / done, 2) if done else None,
+                critical_errors=sum(
+                    r["status"] == "ERROR" and r["critical"] for r in scored
+                ),
                 planned=total,
                 percent=round(100 * done / total, 2) if total else 0,
                 complete=full,

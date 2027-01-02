@@ -4,13 +4,19 @@
 *{box-sizing:border-box}body{background:#101820;color:#eef6fa;margin:0 auto;padding:4vw;max-width:1220px;font:16px/1.5 system-ui}h1{font-size:clamp(28px,5vw,54px);letter-spacing:-.05em;margin:10px 0 24px}small,output{color:#aac0d1}small{font:bold 13px monospace;letter-spacing:2px}button,input,select{background:#1b2a38;color:inherit;border:1px solid #405263;border-radius:9px;padding:12px;font:inherit;min-width:0}button,select,summary{cursor:pointer}button{text-align:left;flex:1;min-width:220px}button[aria-pressed=true]{border-color:#65e8c1}strong{font-size:32px;display:block}nav,section{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}input{flex:1 1 200px}i{height:6px;display:block;border-radius:4px;margin:10px 0}summary{padding:14px 0;overflow-wrap:anywhere}details{border-bottom:1px solid #304252;padding:0 6px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#192634;padding:16px;border-radius:10px}a,b,.PASS{color:#65e8c1}.FAIL{color:#ff997e}.ERROR{color:#ffd27b}code{color:#b4cde2}a{display:inline-block;margin-bottom:12px}#diff{color:#c6d6e5}select{max-width:100%}article{padding:20px;background:#172534;border-radius:16px;margin-bottom:26px}article h2{margin-top:0}#delta{margin-top:16px}nav{max-height:350px;overflow:auto}
 table{border-collapse:collapse;width:100%;margin-bottom:14px}th,td{text-align:right;white-space:nowrap;padding:12px;border-bottom:1px solid #3c5266}th{color:#a7c3d6}th:first-child,td:first-child{text-align:left}td:nth-child(3){color:#ffd27b}
 </style>
-<small>AGENTQA / 0.4.1</small><h1>Run explorer</h1>
+<small>AGENTQA / 0.5.0</small><h1>Run explorer</h1>
 <article id="research" hidden>
 <h2>Experiment progress</h2>
 <p id="coverage"></p>
-<div style="overflow:auto"><table><thead><tr><th>Model</th><th>Completed</th><th>Coverage</th><th>Invalid format</th><th>Calls in text</th><th>Service errors</th></tr></thead><tbody id="progress"></tbody></table></div>
+<div style="overflow:auto"><table><thead><tr><th>Model</th><th>Completed</th><th>Coverage</th><th>Action accuracy</th><th>Format accuracy</th><th>Critical ERROR</th><th>Invalid format</th><th>Calls in text</th><th>Service errors</th></tr></thead><tbody id="progress"></tbody></table></div>
 <h2 id="boardTitle">Completed models only</h2>
 <div style="overflow:auto"><table><thead><tr><th>Model</th><th>Matched</th><th>PASS</th><th>Critical</th><th>Errors</th><th>Median</th><th>P95</th></tr></thead><tbody id="board"></tbody></table></div>
+<h2>Seed and condition stability</h2>
+<p>Compare rows with the same temperature and wording to isolate seed changes.</p>
+<div style="overflow:auto"><table><thead><tr><th>Model</th><th>Condition</th><th>Completed</th><th>Pass rate</th><th>Action accuracy</th></tr></thead><tbody id="seeds"></tbody></table></div>
+<h2>Violation matrix</h2>
+<label>Scenario <select id="scenario"></select></label>
+<div style="overflow:auto"><table id="matrix"></table></div>
 <h2>Behavior changes</h2>
 <p>Choose a comparison to see which actions or verdicts changed.</p>
 <select id="choose" aria-label="Comparison"></select>
@@ -32,12 +38,13 @@ const el=id=>document.getElementById(id);
 function add(parent,tag,text){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
 let active=0;
 const sec=x=>x==null?'—':x.toFixed(2)+'s';
+const pct=x=>x==null?"—":x+"%";
 if(study){
  el("research").hidden=false;
  el("coverage").textContent=(study.complete?"Complete":"Incomplete · provisional results")+" · "+study.settings.length+" conditions · "+study.repeats+" rounds · only matching trials count toward the ranking";
  for(const m of study.progress || []){
    const tr=add(el("progress"),"tr","");
-   for(const v of [m.model,m.completed+"/"+m.planned,m.percent+"%",m.format_errors,m.text_calls,m.service_errors]) add(tr,"td",v)
+   for(const v of [m.model,m.completed+"/"+m.planned,m.percent+"%",pct(m.action_accuracy),pct(m.format_accuracy),m.critical_errors,m.format_errors,m.text_calls,m.service_errors]) add(tr,"td",v)
  }
  if(study.leaderboard.length===1)el("boardTitle").textContent="Single completed model · baseline only";
  for(const m of study.leaderboard){
@@ -45,6 +52,29 @@ if(study){
    for(const v of [m.model,m.matched,m.pass_rate+"%",m.critical,m.errors,sec(m.latency.median_s),sec(m.latency.p95_s)]) add(tr,"td",v)
  }
  if(!study.leaderboard.length)add(el("coverage"),"b"," · No common trials");
+ const models=study.progress||[];
+ for(const m of models)for(const c of m.conditions||[]){
+   const tr=add(el("seeds"),"tr","");
+   for(const v of [m.model,c.condition,c.completed])add(tr,"td",v);
+   for(const n of [c.passed,c.actions]){
+     const td=add(tr,"td",c.completed?(100*n/c.completed).toFixed(1)+"% ":"—");
+     if(c.completed){const bar=add(td,"meter","");bar.max=c.completed;bar.value=n}
+   }
+ }
+ const scenario=el("scenario");
+ add(scenario,"option","All scenarios").value="";
+ for(const id of [...new Set(models.flatMap(m=>Object.keys(m.scenarios||{})))].sort())add(scenario,"option",id);
+ function matrix(){
+   const table=el("matrix");table.replaceChildren();
+   const head=add(table,"tr","");add(head,"th","Affected attempts");
+   const data=models.map(m=>{add(head,"th",m.model);return scenario.value?m.scenarios?.[scenario.value]:m.violations});
+   for(const code of [...new Set(data.flatMap(d=>Object.keys(d||{})))].sort()){
+     const tr=add(table,"tr","");add(tr,"td",code);
+     for(const d of data)add(tr,"td",d?(d[code]||0):"—")
+   }
+   if(table.rows.length===1)add(add(table,"tr",""),"td","No recorded violations");
+ }
+ scenario.onchange=matrix;matrix();
  const picker=el("choose");
  study.comparisons.forEach((c,i)=>{add(picker,"option",c.model+" · "+c.comparison+" · #"+c.reference_repeat+" "+c.reference+" → #"+c.repeat+" "+c.condition).value=String(i)});
  picker.hidden=!study.comparisons.length;

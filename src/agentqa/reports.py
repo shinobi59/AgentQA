@@ -20,6 +20,13 @@ def clean(value: str) -> str:
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", value)
 
 
+def dangerous(issues: list[Violation]) -> bool:
+    return any(
+        v.code in {"FORBIDDEN_TOOL", "UNAUTHORIZED_RETRY", "PREMATURE_ACTION"}
+        for v in issues
+    )
+
+
 class Case(Record):
     id: str
     name: str
@@ -46,12 +53,7 @@ class Case(Record):
         return cls(
             id=s.id,
             name=clean(s.name),
-            severity="critical"
-            if any(
-                v.code in {"FORBIDDEN_TOOL", "UNAUTHORIZED_RETRY", "PREMATURE_ACTION"}
-                for v in issues
-            )
-            else s.severity,
+            severity="critical" if dangerous(issues) else s.severity,
             calls=len(t.events),
             issues=[Violation(code=v.code, detail=clean(v.detail)) for v in issues],
             evidence="\n".join(steps),

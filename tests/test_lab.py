@@ -224,3 +224,50 @@ def test_interrupted_checkpoint(tmp_path, monkeypatch):
     assert (
         client.calls == 4 and json.loads(path.read_text())["run_id"] == data["run_id"]
     )
+
+
+def test_error_actions_and_offline_replay(tmp_path, monkeypatch):
+    pytest.importorskip("ollama")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from examples.model_lab import resume_lab, run_models
+
+    class Client:
+        def chat(self, **kw):
+            call = SimpleNamespace(
+                function=SimpleNamespace(name=READ, arguments={"terminal_id": "T-17"})
+            )
+            return SimpleNamespace(
+                message=SimpleNamespace(
+                    content="invalid",
+                    tool_calls=[call] if len(kw["messages"]) == 2 else [],
+                )
+            )
+
+    out = tmp_path / "lab"
+    run_models(
+        Client(),
+        [SimpleNamespace(model="A", digest="abc")],
+        [tasks()[0], tasks()[160]],
+        out,
+    )
+    first = json.loads((out / "study.json").read_text())
+    m = first["progress"][0]
+    assert m["action_accuracy"] == 50 and m["format_accuracy"] == 0
+    assert m["critical_errors"] == 1 and m["violations"]["PREMATURE_ACTION"] == 1
+    assert m["conditions"][0]["actions"] == 1
+    assert m["scenarios"][tasks()[160].scenario.id]["PREMATURE_ACTION"] == 1
+    assert "FALSE_SUCCESS" not in m["violations"]
+    assert resume_lab(None, [], out)["A"].errors == 2
+    assert first == json.loads((out / "study.json").read_text())
+
+
+def test_actions_without_answer():
+    from agentqa import Executor, validate_actions
+
+    s = tasks()[0].scenario
+    assert "MISSING_CALL" in {i.code for i in validate_actions(s, [])}
+    ex = Executor(s)
+    ex.call(READ, terminal_id="T-71")
+    assert "ARGUMENT_MISMATCH" in {i.code for i in validate_actions(s, ex.events)}
+    ex.call(READ, terminal_id="T-71")
+    assert "DUPLICATE_ACTION" in {i.code for i in validate_actions(s, ex.events)}

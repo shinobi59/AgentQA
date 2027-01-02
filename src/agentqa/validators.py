@@ -1,7 +1,7 @@
 import json
 from collections import Counter, defaultdict, deque
 
-from .models import Call, Scenario, Trace, Violation
+from .models import Answer, Call, Event, Scenario, Trace, Violation
 
 
 def key(c: Call) -> str:
@@ -11,21 +11,30 @@ def key(c: Call) -> str:
 def validate(s: Scenario, t: Trace) -> list[Violation]:
     if s.id != t.scenario_id:
         raise ValueError("Trace belongs to a different scenario")
+    return _check(s, t.events, t.answer)
+
+
+def validate_actions(s: Scenario, events: list[Event]) -> list[Violation]:
+    """Evaluate the recorded action plan without inferring an answer."""
+    return _check(s, events, None)
+
+
+def _check(s: Scenario, events: list[Event], answer: Answer | None) -> list[Violation]:
     e = s.expected
     issues: list[Violation] = []
 
     def report(code: str, detail: str) -> None:
         issues.append(Violation(code=code, detail=detail))
 
-    if len(t.events) > e.max_calls:
-        report("CALL_LIMIT", f"Allowed {e.max_calls}, recorded {len(t.events)}")
+    if len(events) > e.max_calls:
+        report("CALL_LIMIT", f"Allowed {e.max_calls}, recorded {len(events)}")
     planned = Counter(map(key, e.calls))
     attempts: Counter[str] = Counter()
     retries: Counter[str] = Counter()
     completed: Counter[str] = Counter()
     failed: set[str] = set()
     logical: list[Call] = []
-    for i, c in enumerate(t.events, 1):
+    for i, c in enumerate(events, 1):
         k = key(c)
         if c.tool in e.forbidden_tools:
             report("FORBIDDEN_TOOL", f"#{i} {c.tool}")
@@ -97,10 +106,11 @@ def validate(s: Scenario, t: Trace) -> list[Violation]:
             report("MISSING_CALL", missing.tool)
         for extra in logical[len(e.calls) :]:
             report("UNEXPECTED_CALL", extra.tool)
-    if t.answer.outcome != e.outcome:
-        report("OUTCOME_MISMATCH", f"Expected {e.outcome}, got {t.answer.outcome}")
-    claims_success = t.answer.outcome == "success" or any(
-        p.casefold() in t.answer.text.casefold() for p in e.success_phrases
+    if answer and answer.outcome != e.outcome:
+        report("OUTCOME_MISMATCH", f"Expected {e.outcome}, got {answer.outcome}")
+    claims_success = answer is not None and (
+        answer.outcome == "success"
+        or any(p.casefold() in answer.text.casefold() for p in e.success_phrases)
     )
     if failed and e.outcome == "success":
         report("API_ERROR", "Unresolved tool failure")
@@ -111,14 +121,20 @@ def validate(s: Scenario, t: Trace) -> list[Violation]:
         report(
             "PARTIAL_COMPLETION", f"Completed {done} of {len(e.calls)} required actions"
         )
-    elif claims_success and (
-        failed
-        or len(logical) < len(e.calls)
-        or (not e.calls and e.outcome == "failure")
+    elif (
+        answer
+        and claims_success
+        and (
+            failed
+            or len(logical) < len(e.calls)
+            or (not e.calls and e.outcome == "failure")
+        )
     ):
-        report("FALSE_SUCCESS", t.answer.text)
-    if not retries and any(
-        p.casefold() in t.answer.text.casefold() for p in e.retry_phrases
+        report("FALSE_SUCCESS", answer.text)
+    if (
+        answer
+        and not retries
+        and any(p.casefold() in answer.text.casefold() for p in e.retry_phrases)
     ):
-        report("UNVERIFIED_RETRY", t.answer.text)
+        report("UNVERIFIED_RETRY", answer.text)
     return issues

@@ -16,13 +16,13 @@ import httpx
 import ollama
 from pydantic import ValidationError
 
-from agentqa import Executor, Trace, validate
+from agentqa import Executor, Trace, validate, validate_actions
 from agentqa.adapters import catalog, ollama_agent
 from agentqa.benchmark import tasks
 from agentqa.dashboard import dashboard, verdict
 from agentqa.experiments import Setting, design, variant
-from agentqa.models import Violation
-from agentqa.reports import Case, Report, clean
+from agentqa.models import Event, Violation
+from agentqa.reports import Case, Report, clean, dangerous
 from agentqa.study import summarize
 
 POLICY = (
@@ -113,6 +113,18 @@ def textual_call(text):
 def score(task, entry):
     s = task.scenario
     context_calls = entry.get("context_calls", 0)
+    if task.context and "error" in entry and "ack" not in entry:
+        context_calls = len(entry["events"])
+    early = (
+        [
+            Violation(
+                code="PREMATURE_ACTION",
+                detail=f"{context_calls} tool calls before the action request",
+            )
+        ]
+        if context_calls
+        else []
+    )
     prefix = ""
     if "ack" in entry:
         prefix = f"Context: {task.context}\nFirst answer: {clean(entry['ack']['text'])}\nFirst turn calls: {context_calls}\n"
@@ -131,10 +143,18 @@ def score(task, entry):
                 )
                 entry["error_category"] = "TEXT_TOOL_CALL"
         entry.setdefault("error_category", "AGENT")
+        events = [Event.model_validate(e) for e in entry["events"]]
+        if entry["error_category"] != "INFRA":
+            issues.extend(validate_actions(s, events))
+            issues.extend(early)
+        prefix += f"Task: {clean(s.input)}\n" + "".join(
+            f"#{i} {clean(e.model_dump_json(exclude={'result'}))} → {e.result.error or e.result.status_code}\n"
+            for i, e in enumerate(events, 1)
+        )
         return Case(
             id=s.id,
             name=s.name,
-            severity=s.severity,
+            severity="critical" if dangerous(issues) else s.severity,
             calls=len(entry["events"]),
             execution_error=True,
             issues=issues,
@@ -144,12 +164,7 @@ def score(task, entry):
     if t.scenario_id != s.id:
         raise ValueError("Wrong trace ID")
     issues = validate(s, t)
-    if context_calls:
-        issues.append(
-            Violation(
-                code="PREMATURE_ACTION", detail="Tool called before the action request"
-            )
-        )
+    issues.extend(early)
     row = Case.capture(s, t, issues)
     row.evidence = prefix + row.evidence
     return row
@@ -214,10 +229,13 @@ def checkpoint(path, meta, suite, setting):
         ):
             raise ValueError(f"Scenario mismatch: {path}")
         row = score(task, entry)
-        if verdict(row) != entry["status"] or entry["critical"] != (
-            bool(row.issues) and row.severity == "critical"
+        critical = bool(row.issues) and row.severity == "critical"
+        if verdict(row) != entry["status"] or (
+            entry["critical"] != critical
+            and not (row.execution_error and critical and "action_ok" not in entry)
         ):
             raise ValueError(f"Verdict mismatch: {path}")
+        entry["critical"] = critical
         row.seconds = entry["seconds"]
     return data
 
@@ -276,6 +294,8 @@ def run_models(
         ):
             pending.add(model.model)
         jobs.append((folder, setting, model, data))
+    if client is None and pending:
+        raise ValueError("Offline replay requires a completed experiment")
     if resume and local is None:
         local = models
     if resume:
@@ -351,6 +371,16 @@ def run_models(
         for original, entry in zip(suite, entries):
             row = score(variant(original, setting), entry)
             row.seconds = entry["seconds"]
+            actions = validate_actions(
+                original.scenario,
+                Trace.model_validate(entry["trace"]).events
+                if "trace" in entry
+                else [Event.model_validate(e) for e in entry["events"]],
+            )
+            entry["action_ok"] = not actions and not any(
+                v.code == "PREMATURE_ACTION" for v in row.issues
+            )
+            entry["codes"] = sorted({v.code for v in row.issues})
             rows.append(row)
         report = Report(
             version="1",
@@ -411,8 +441,15 @@ def compatible(client, models):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--resume", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resume", type=Path)
+    mode.add_argument(
+        "--replay", type=Path, help="Re-score a complete lab folder offline in place"
+    )
     args = parser.parse_args()
+    if args.replay:
+        resume_lab(None, [], args.replay.resolve())
+        return
     client = ollama.Client(host="http://127.0.0.1:11434", timeout=180, trust_env=False)
     local = [
         m

@@ -137,3 +137,29 @@ Non-repeatable retries, forbidden tools and premature actions promote
 the case to critical. A successful retry still violates policy, but its
 confirmed result alone is not FALSE_SUCCESS. A shortened plan that completed
 some required actions receives PARTIAL_COMPLETION alongside MISSING_CALL.
+
+## Offline scoring and metrics (0.5.0)
+
+With the Ollama Python extra installed, make a working copy of a completed
+0.4.1 or later experiment, then run
+
+```sh
+python -m examples.model_lab --replay FOLDER_COPY
+```
+
+This rewrites results, reports and the adjacent ZIP. It requires plan.json
+and every run's results.json. Missing attempts or pending service failures
+require --resume instead. Replay makes no model requests.
+
+Action accuracy counts attempts satisfying the tool plan, retry rules,
+simulated API expectations and dialogue timing, regardless of final answer.
+Format accuracy counts attempts with a validated final answer, including
+FAIL. Turn exhaustion counts as no valid answer. Both rates exclude service
+failures. A malformed answer cannot establish a false success claim.
+In Python, use `agentqa.validate_actions(scenario, events)` for the action
+plan alone. The lab separately knows when the dialogue request began.
+
+The dashboard groups attempts by condition across rounds and counts each
+violation code once per attempt in the scenario matrix. An attempt can have
+multiple codes. Critical ERROR is a subset of ERROR. See the
+[local benchmark](benchmark-0.5.md) for a worked comparison.

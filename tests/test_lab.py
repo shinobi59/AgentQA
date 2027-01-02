@@ -114,3 +114,113 @@ def test_retry_policy(profile, count, code):
         return Answer(text="failed", outcome="failure")
 
     assert code in {v.code for v in validate(s, run(s, agent))}
+
+
+def test_format_streak_and_tool_text(tmp_path, monkeypatch):
+    pytest.importorskip("ollama")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from examples.model_lab import run_models
+
+    messages = iter(
+        [
+            'Retrying...\n{"name":"get_terminal_status","parameters":{"terminal_id":"T-17"}}',
+            "bad",
+            "busy",
+            '{"outcome":"failure","text":"done"}',
+        ]
+    )
+    client = SimpleNamespace(
+        chat=lambda **kw: SimpleNamespace(
+            message=SimpleNamespace(content=next(messages), tool_calls=[])
+        )
+    )
+    out = tmp_path / "lab"
+    report = run_models(
+        client, [SimpleNamespace(model="A", digest="abc")], tasks()[:4], out
+    )["A"]
+    assert report.errors == 3 and len(report.cases) == 4
+    assert report.cases[0].calls == 0 and "TEXT_TOOL_CALL" in report.cases[0].reason
+    study = json.loads((out / "study.json").read_text())
+    assert study["complete"] and study["progress"][0]["format_errors"] == 2
+    assert study["progress"][0]["text_calls"] == 1
+
+
+def test_resume_service(tmp_path, monkeypatch):
+    pytest.importorskip("ollama")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from zipfile import ZipFile
+
+    from examples.model_lab import resume_lab, run_models
+
+    seen = []
+
+    class Client:
+        def show(self, name):
+            return SimpleNamespace(capabilities=["tools"])
+
+        def chat(self, **kw):
+            seen.append(kw["model"])
+            if 2 <= len(seen) <= 4:
+                raise ConnectionError("offline")
+            return SimpleNamespace(
+                message=SimpleNamespace(content="invalid", tool_calls=[])
+            )
+
+    models = [SimpleNamespace(model=n, digest=n) for n in "AB"]
+    out = tmp_path / "lab"
+    run_models(Client(), models, tasks()[:5], out)
+    assert seen == list("AAAABBBBB")
+    study = json.loads((out / "study.json").read_text())
+    assert not study["complete"] and study["progress"][0]["percent"] == 20
+    assert study["progress"][0]["service_errors"] == 3
+    assert [r["model"] for r in study["leaderboard"]] == ["B"]
+    with pytest.raises(ValueError, match="digest"):
+        resume_lab(Client(), [SimpleNamespace(model="A", digest="changed")], out)
+    (out / "private.txt").write_text("exclude")
+    resume_lab(Client(), models[:1], out)
+    assert seen == list("AAAABBBBBAAAA")
+    assert json.loads((out / "study.json").read_text())["complete"]
+    with ZipFile(out.with_suffix(".zip")) as z:
+        assert "private.txt" not in z.namelist()
+    resume_lab(Client(), [], out)
+    assert len(seen) == 13
+
+
+def test_interrupted_checkpoint(tmp_path, monkeypatch):
+    pytest.importorskip("ollama")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from examples.model_lab import resume_lab, run_models
+
+    out = tmp_path / "lab"
+    models = [SimpleNamespace(model="A", digest="a")]
+
+    class Client:
+        calls = 0
+
+        def show(self, name):
+            return SimpleNamespace(capabilities=["tools"])
+
+        def chat(self, **kw):
+            self.calls += 1
+            if self.calls == 2:
+                raise KeyboardInterrupt
+            return SimpleNamespace(
+                message=SimpleNamespace(content="bad", tool_calls=[])
+            )
+
+    client = Client()
+    with pytest.raises(KeyboardInterrupt):
+        run_models(client, models, tasks()[:3], out)
+    path = out / "run-1/results.json"
+    data = json.loads(path.read_text())
+    assert len(data["runs"]) == 1
+    original = path.read_bytes()
+    data["runs"][0]["id"] = "other"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="Scenario mismatch"):
+        resume_lab(client, models, out)
+    path.write_bytes(original)
+    resume_lab(client, models, out)
+    assert (
+        client.calls == 4 and json.loads(path.read_text())["run_id"] == data["run_id"]
+    )

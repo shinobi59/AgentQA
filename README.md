@@ -3,7 +3,7 @@
 Check what an agent actually executed. A convincing reply about terminal T-17
 doesn't count if the tool queried T-71.
 
-**0.4.0 · release candidate** | Python 3.11+ | No model or API key needed for the demo.
+**0.4.1 · release candidate** | Python 3.11+ | No model or API key needed for the demo.
 
 ## Local model benchmark
 
@@ -15,6 +15,9 @@ models. From the repository root in a fresh Python environment:
 python -m pip install -e ".[ollama]"
 python -m examples.model_lab
 ```
+
+Resume with `python -m examples.model_lab --resume FOLDER` using the output directory.
+Only fully evaluated models enter the leaderboard.
 
 Start with smoke mode (s), all conditions and one repeat for 28 cases per model.
 The full experiment runs 210 cases under seven conditions per model, or 1,470

@@ -59,13 +59,44 @@ def summarize(
                     gained=gained,
                 )
             )
+    planned = trials[0]["planned"] if trials else 0
+    expected = {(c, i) for c in settings for i in range(1, repeats + 1)}
+    total = planned * len(expected)
+    if any(
+        t["planned"] != planned
+        or len(t["runs"]) > planned
+        or (t["condition"], t["repeat"]) not in expected
+        for t in trials
+    ):
+        raise ValueError("Inconsistent experiment plan")
+    progress = []
+    eligible = []
+    for model, entries in by_model.items():
+        categories = [r.get("error_category") for r in entries.values()]
+        infra = categories.count("INFRA")
+        done = len(entries) - infra
+        full = bool(total and done == total)
+        if full:
+            eligible.append(model)
+        progress.append(
+            dict(
+                model=model,
+                completed=done,
+                planned=total,
+                percent=round(100 * done / total, 2) if total else 0,
+                complete=full,
+                format_errors=categories.count("FORMAT"),
+                text_calls=categories.count("TEXT_TOOL_CALL"),
+                service_errors=infra,
+            )
+        )
     common = (
-        set.intersection(*(set(rows) for rows in by_model.values()))
-        if by_model
-        else set()
+        set.intersection(*(set(by_model[m]) for m in eligible)) if eligible else set()
     )
     board: list[dict[str, Any]] = []
     for model, entries in by_model.items():
+        if model not in eligible:
+            continue
         subset = [entries[k] for k in sorted(common)]
         if not subset:
             continue
@@ -84,10 +115,9 @@ def summarize(
             )
         )
     board.sort(key=lambda m: (-m["passed"], m["critical"], m["errors"], m["model"]))
-    finished = len(trials) == len(models) * len(settings) * repeats and all(
-        t["planned"] == len(t["runs"]) for t in trials
-    )
+    finished = bool(models) and len(eligible) == len(models)
     return dict(
+        progress=progress,
         complete=finished,
         models=models,
         settings=settings,

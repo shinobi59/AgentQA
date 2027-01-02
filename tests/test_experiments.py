@@ -75,7 +75,10 @@ def test_matching():
     result = summarize(runs, ["A", "B"], ["a", "b"], 1)
     assert not result["complete"]
     assert result["leaderboard"][0]["model"] == "A"
-    assert result["leaderboard"][0]["matched"] == 2
+    assert result["leaderboard"][0]["matched"] == 4
+    assert len(result["leaderboard"]) == 1
+    assert result["progress"][1]["percent"] == 50
+    assert summarize(runs[2:], ["B"], ["a", "b"], 1)["leaderboard"] == []
     assert result["comparisons"][0]["action_changes"] == ["0"]
     assert result["comparisons"][0]["lost"] == ["1"]
     assert result["comparisons"][1]["gained"] == ["0"]

@@ -24,8 +24,25 @@ In DIALOG the first turn asks the model to remember information without
 acting. The next turn reuses the actual conversation. An early tool call
 is PREMATURE_ACTION. History resets between cases. A final message must
 be an Answer JSON object. The first turn must also return an Answer.
-Invalid outputs count as errors. Three consecutive errors stop that model.
-Inspect completed counts before comparing. Totals cover completed cases only.
+Invalid outputs count as ERROR and reduce the pass rate. FORMAT means the
+answer failed validation. TEXT_TOOL_CALL identifies invalid answers containing
+a JSON object with a name and parameters or arguments. This diagnostic never
+runs a tool. Only native tool calls count. Other agent errors use AGENT.
+
+## Resume an experiment
+
+Run `python -m examples.model_lab --resume AgentQA-YYYYMMDD-HHMMSS` with
+the actual output folder. Keep plan.json and the run folders together.
+Use a trusted folder and only one writer at a time. Each case is saved by
+atomic replacement. An interrupted case starts again with fresh history.
+The runner checks the suite, settings, policy, recorded verdicts and local
+model digests before continuing. Completed models can be uninstalled.
+Version 0.4.0 folders lack the required plan.
+
+Only three consecutive transport or Ollama service errors pause a model.
+Service errors (INFRA) remain in the attempt reports until resume replaces
+them. They do not count toward completion. Simulated API failures are test
+inputs. All completed cases, including malformed answers, are reused.
 
 ## Experimental design
 
@@ -58,9 +75,9 @@ Action drift includes partial histories from errors. Inspect the trace before
 attributing any change to a particular factor.
 
 The leaderboard uses the intersection of (setting, round, scenario ID)
-across all selected models, including errors. Higher PASS count ranks first,
+across fully completed models, including model errors. Higher PASS count ranks first,
 then fewer critical failures and fewer errors. Model names break remaining ties.
-Incomplete studies are marked provisional. With no shared attempts there
+The progress table includes skipped models. Incomplete studies are marked provisional. With no shared attempts there
 is no ranking. Timings include model loading and local system overhead.
 A single model gives a baseline only. Latency is not a hardware benchmark.
 

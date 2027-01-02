@@ -1,10 +1,14 @@
 """Run AgentQA against one or more local Ollama models."""
 
+import argparse
+import hashlib
 import json
+import re
 import time
 from dataclasses import asdict
 from itertools import product
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -15,7 +19,7 @@ from pydantic import ValidationError
 from agentqa import Executor, Trace, validate
 from agentqa.adapters import catalog, ollama_agent
 from agentqa.benchmark import tasks
-from agentqa.dashboard import dashboard
+from agentqa.dashboard import dashboard, verdict
 from agentqa.experiments import Setting, design, variant
 from agentqa.models import Violation
 from agentqa.reports import Case, Report, clean
@@ -57,14 +61,11 @@ def evaluate(task, model, client, tools, setting=Setting()):
     )
     executor = Executor(s)
     entry = {"prompt": s.input, "id": s.id, "context": task.context}
-    context_calls = 0
-    prefix = ""
     try:
         if task.context:
             ack = agent(task.context, executor)
             context_calls = len(executor.events)
             entry.update(ack=ack.model_dump(), context_calls=context_calls)
-            prefix = f"Context: {task.context}\nFirst answer: {clean(ack.text)}\nFirst turn calls: {context_calls}\n"
         answer = agent(s.input, executor)
     except (
         ValueError,
@@ -83,17 +84,65 @@ def evaluate(task, model, client, tools, setting=Setting()):
             events=[e.model_dump() for e in executor.events],
             last=session.last,
         )
-        row = Case(
+        entry["detail"] = clean(str(exc)[:300])
+        if isinstance(
+            exc, (ConnectionError, httpx.HTTPError, ollama.ResponseError, OSError)
+        ):
+            entry["error_category"] = "INFRA"
+    else:
+        entry["trace"] = Trace(
+            scenario_id=s.id, events=executor.events, answer=answer
+        ).model_dump()
+    return score(task, entry), entry
+
+
+def textual_call(text):
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r"\{", text):
+        try:
+            obj, _ = decoder.raw_decode(text, match.start())
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(obj.get("name"), str) and (
+            "parameters" in obj or "arguments" in obj
+        ):
+            return True
+    return False
+
+
+def score(task, entry):
+    s = task.scenario
+    context_calls = entry.get("context_calls", 0)
+    prefix = ""
+    if "ack" in entry:
+        prefix = f"Context: {task.context}\nFirst answer: {clean(entry['ack']['text'])}\nFirst turn calls: {context_calls}\n"
+    if "error" in entry:
+        code = entry["error"]
+        last = entry["last"]
+        issues = [Violation(code=code, detail="No valid final answer")]
+        if code == "INVALID_OUTPUT":
+            entry["error_category"] = "FORMAT"
+            if textual_call(last):
+                issues.append(
+                    Violation(
+                        code="TEXT_TOOL_CALL",
+                        detail="Tool call printed in text and never executed",
+                    )
+                )
+                entry["error_category"] = "TEXT_TOOL_CALL"
+        entry.setdefault("error_category", "AGENT")
+        return Case(
             id=s.id,
             name=s.name,
             severity=s.severity,
-            calls=len(executor.events),
+            calls=len(entry["events"]),
             execution_error=True,
-            issues=[Violation(code=code, detail="No valid final answer")],
-            evidence=prefix + clean(session.last) + "\n" + clean(str(exc)[:300]),
+            issues=issues,
+            evidence=prefix + clean(last) + "\n" + entry.get("detail", ""),
         )
-        return row, entry
-    t = Trace(scenario_id=s.id, events=executor.events, answer=answer)
+    t = Trace.model_validate(entry["trace"])
+    if t.scenario_id != s.id:
+        raise ValueError("Wrong trace ID")
     issues = validate(s, t)
     if context_calls:
         issues.append(
@@ -103,11 +152,79 @@ def evaluate(task, model, client, tools, setting=Setting()):
         )
     row = Case.capture(s, t, issues)
     row.evidence = prefix + row.evidence
-    entry["trace"] = t.model_dump()
-    return row, entry
+    return row
 
 
-def run_models(client, models, suite, out, repeats=1, settings=None):
+def save(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def manifest(models, suite, repeats, settings):
+    inputs = [
+        [
+            t.scenario.model_dump(mode="json"),
+            t.context,
+            [variant(t, x).scenario.input for x in settings],
+        ]
+        for t in suite
+    ]
+    inputs.append(json.loads((ROOT / "lab-tools.json").read_bytes()))
+    return dict(
+        suite_digest=hashlib.sha256(
+            json.dumps(inputs, sort_keys=True).encode()
+        ).hexdigest(),
+        models=[dict(model=m.model, digest=m.digest) for m in models],
+        suite=[t.scenario.id for t in suite],
+        repeats=repeats,
+        settings=[asdict(x) for x in settings],
+        protocol="terminal-v4:ctx4096:predict512",
+        policy=POLICY,
+    )
+
+
+def resume_lab(client, local, out):
+    config = json.loads((out / "plan.json").read_text(encoding="utf-8"))
+    catalog_by_id = {t.scenario.id: t for t in tasks()}
+    suite = [catalog_by_id[key] for key in config["suite"]]
+    models = [SimpleNamespace(**m) for m in config["models"]]
+    grid = [Setting(**x) for x in config["settings"]]
+    return run_models(
+        client, models, suite, out, config["repeats"], grid, resume=True, local=local
+    )
+
+
+def checkpoint(path, meta, suite, setting):
+    if not path.exists():
+        return dict(**meta, run_id=str(uuid4()), runs=[])
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if (
+        any(data[k] != v for k, v in meta.items())
+        or not data["run_id"]
+        or len(data["runs"]) > len(suite)
+    ):
+        raise ValueError(f"Incompatible checkpoint: {path}")
+    for original, entry in zip(suite, data["runs"]):
+        task = variant(original, setting)
+        if (entry["id"], entry["prompt"], entry["context"]) != (
+            task.scenario.id,
+            task.scenario.input,
+            task.context,
+        ):
+            raise ValueError(f"Scenario mismatch: {path}")
+        row = score(task, entry)
+        if verdict(row) != entry["status"] or entry["critical"] != (
+            bool(row.issues) and row.severity == "critical"
+        ):
+            raise ValueError(f"Verdict mismatch: {path}")
+        row.seconds = entry["seconds"]
+    return data
+
+
+def run_models(
+    client, models, suite, out, repeats=1, settings=None, *, resume=False, local=None
+):
     if not 1 <= repeats <= 20:
         raise ValueError("Choose 1 to 20 runs per model")
     settings = design("fixed") if settings is None else settings
@@ -125,58 +242,116 @@ def run_models(client, models, suite, out, repeats=1, settings=None):
 
     tools = catalog.validate_json((ROOT / "lab-tools.json").read_bytes())
     reports = {}
-    out.mkdir(parents=True, exist_ok=False)
-    bundle = out.with_suffix(".zip")
-    stopped = set()
-    plan = product(range(1, repeats + 1), settings, models)
-    for idx, (attempt, setting, model) in enumerate(plan, 1):
-        if model.model in stopped:
-            continue
-        protocol = f"terminal-v4:ctx4096:predict512:{setting.name}"
-        run_id = str(uuid4())
-        print("Model:", model.model, setting.name, "run", attempt, "of", repeats)
+    config = manifest(models, suite, repeats, settings)
+    if len(set(config["suite"])) != len(suite):
+        raise ValueError("Duplicate scenario")
+    plan_path = out / "plan.json"
+    if resume:
+        if json.loads(plan_path.read_text(encoding="utf-8")) != config:
+            raise ValueError("Experiment plan mismatch")
+    else:
+        out.mkdir(parents=True, exist_ok=False)
+        save(plan_path, config)
+    bundle = out.parent / (out.name + ".zip")
+    pending = set()
+    jobs = []
+    for idx, (attempt, setting, model) in enumerate(
+        product(range(1, repeats + 1), settings, models), 1
+    ):
         folder = out / f"run-{idx}"
-        folder.mkdir()
-        rows = []
-        entries = []
-        for n, task in enumerate(suite, 1):
-            task = variant(task, setting)
+        meta = dict(
+            condition=setting.name,
+            reference=setting.reference(settings).name,
+            options=asdict(setting),
+            model=model.model,
+            digest=model.digest,
+            protocol=config["protocol"] + ":" + setting.name,
+            repeat=attempt,
+            policy=POLICY,
+            planned=len(suite),
+        )
+        data = checkpoint(folder / "results.json", meta, suite, setting)
+        if len(data["runs"]) < len(suite) or any(
+            r.get("error_category") == "INFRA" for r in data["runs"]
+        ):
+            pending.add(model.model)
+        jobs.append((folder, setting, model, data))
+    if resume and local is None:
+        local = models
+    if resume:
+        for model in models:
+            if model.model in pending:
+                match = next(
+                    (
+                        m
+                        for m in local
+                        if m.model == model.model
+                        and m.digest
+                        and m.digest == model.digest
+                    ),
+                    None,
+                )
+                if match is None:
+                    raise ValueError(
+                        f"Missing local model or changed digest: {model.model}"
+                    )
+                compatible(client, [match])
+    files = [
+        out / name
+        for name in ("plan.json", "study.json", "stability.json", "dashboard.html")
+    ]
+    stopped = set()
+    streak = dict.fromkeys(names, 0)
+    for folder, setting, model, data in jobs:
+        attempt = data["repeat"]
+        protocol = data["protocol"]
+        run_id = data["run_id"]
+        entries = data["runs"]
+        if model.model in stopped and not entries:
+            continue
+        print(
+            "Model:",
+            model.model,
+            setting.name,
+            "run",
+            attempt,
+            "of",
+            repeats,
+            "saved",
+            len(entries),
+        )
+        folder.mkdir(exist_ok=True)
+        for i, original in enumerate(suite):
+            if model.model in stopped:
+                break
+            if i < len(entries) and entries[i].get("error_category") != "INFRA":
+                streak[model.model] = 0
+                continue
+            task = variant(original, setting)
             start = time.monotonic()
             row, entry = evaluate(task, model.model, client, tools, setting)
-            rows.append(row)
-            status = (
-                "ERROR" if row.execution_error else "FAIL" if row.issues else "PASS"
-            )
             entry.update(
                 critical=bool(row.issues) and row.severity == "critical",
-                status=status,
+                status=verdict(row),
                 seconds=round(time.monotonic() - start, 2),
             )
-            row.seconds = entry["seconds"]
-            entries.append(entry)
+            entries[i : i + 1] = [entry]
+            save(folder / "results.json", data)
             print(
-                f"[{n}/{len(suite)}] {row.id} {status} {entry['seconds']}s", flush=True
+                f"[{i + 1}/{len(suite)}] {row.id} {entry['status']} {entry.get('error_category', '')} {entry['seconds']}s",
+                flush=True,
             )
-            data = {
-                "condition": setting.name,
-                "reference": setting.reference(settings).name,
-                "options": asdict(setting),
-                "model": model.model,
-                "digest": model.digest,
-                "protocol": protocol,
-                "run_id": run_id,
-                "repeat": attempt,
-                "policy": POLICY,
-                "planned": len(suite),
-                "runs": entries,
-            }
-            (folder / "results.json").write_text(
-                json.dumps(data, ensure_ascii=False), encoding="utf-8"
+            streak[model.model] = (
+                streak[model.model] + 1 if entry.get("error_category") == "INFRA" else 0
             )
-            if n >= 3 and all(c.execution_error for c in rows[-3:]):
+            if streak[model.model] >= 3:
                 stopped.add(model.model)
-                print("Three consecutive errors. Stopping this model.")
-                break
+                print("Three consecutive service errors. Pausing this model.")
+        rows = []
+        for original, entry in zip(suite, entries):
+            row = score(variant(original, setting), entry)
+            row.seconds = entry["seconds"]
+            rows.append(row)
         report = Report(
             version="1",
             cases=rows,
@@ -185,22 +360,32 @@ def run_models(client, models, suite, out, repeats=1, settings=None):
             protocol=protocol,
             run_id=run_id,
         )
+        save(folder / "results.json", data)
         report.write(folder)
+        files.extend(
+            folder / name
+            for name in ("results.json", "report.json", "report.html", "junit.xml")
+        )
         trials.append(data)
         label = model.model if repeats == 1 else f"{model.model} · #{attempt}"
         if len(settings) > 1:
             label += f" · {setting.name}"
         reports[label] = report
         print(
-            f"{len(rows)}/{len(suite)} completed. Pass rate on completed cases: {report.rate:.1f}%"
+            f"{len(rows)}/{len(suite)} attempted. Pass rate on attempts: {report.rate:.1f}%"
         )
     study = summarize(trials, names, conditions, repeats)
     (out / "study.json").write_text(json.dumps(study, indent=2), encoding="utf-8")
     dashboard(reports, out, study)
     with ZipFile(bundle.with_suffix(".tmp"), "w", ZIP_DEFLATED) as z:
-        for file in out.rglob("*"):
-            if file.is_file():
-                z.write(file, file.relative_to(out))
+        for n, report in enumerate(reports.values(), 1):
+            files.extend(
+                out / f"issues/run-{n}/case-{i:04}.md"
+                for i, c in enumerate(report.cases, 1)
+                if c.issues
+            )
+        for file in files:
+            z.write(file, file.relative_to(out))
     bundle.with_suffix(".tmp").replace(bundle)
     print("Results:", bundle)
     return reports
@@ -225,6 +410,9 @@ def compatible(client, models):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--resume", type=Path)
+    args = parser.parse_args()
     client = ollama.Client(host="http://127.0.0.1:11434", timeout=180, trust_env=False)
     local = [
         m
@@ -234,6 +422,9 @@ def main():
         and not getattr(m, "remote_host", None)
         and not getattr(m, "remote_model", None)
     ]
+    if args.resume:
+        resume_lab(client, local, args.resume.resolve())
+        return
     if not local:
         raise RuntimeError("No local Ollama models found")
     for i, m in enumerate(local, 1):

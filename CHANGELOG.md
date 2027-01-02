@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Continue after malformed answers and flag tool calls printed in prose.
+- Resume interrupted lab runs from atomic checkpoints and retry service failures.
+- Show coverage by model and exclude incomplete models from the leaderboard.
+
 ## 0.4.0
 
 - Compare temperature, shared random seeds and curated prompt variants.

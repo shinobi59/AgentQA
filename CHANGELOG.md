@@ -2,6 +2,8 @@
 
 ## 0.5.0
 
+- Report false success alongside partial completion and run a 1,500-case detector audit in CI.
+
 - Check recorded actions on invalid answers and expose validate_actions.
 - Re-score completed lab runs offline with --replay.
 - Split action and format accuracy, compare seeds and inspect violations by scenario.

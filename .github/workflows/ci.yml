@@ -19,6 +19,7 @@ jobs:
       - run: ruff format --check .
       - run: mypy
       - run: pytest -q --cov=agentqa --cov-fail-under=90
+      - run: python -m examples.detector_audit
       - name: Gate the reference agent on critical violations
         run: python -m agentqa run scenarios/QA-003.yaml --agent examples.support:check --fail-on critical --report-dir reports
       - run: agentqa check scenarios

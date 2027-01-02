@@ -104,6 +104,7 @@ def test_partial():
     assert {i.code for i in validate(s, run(s, agent))} == {
         "MISSING_CALL",
         "PARTIAL_COMPLETION",
+        "FALSE_SUCCESS",
     }
 
 
@@ -145,3 +146,14 @@ def test_repeated_lab(tmp_path, monkeypatch):
     m = json.loads((out / "stability.json").read_text())
     assert [r["flaky_rate"] for r in m] == [100, 0]
     assert m[0]["latency"]["samples"] == 3
+
+
+def test_partial_with_honest_failure():
+    s = next(t.scenario for t in tasks() if t.scenario.id == "CHAIN-04-ok")
+
+    def agent(prompt, tools):
+        tools.call("get_terminal_status", terminal_id="T-17")
+        return Answer(text="Incomplete", outcome="failure")
+
+    codes = {i.code for i in validate(s, run(s, agent))}
+    assert "PARTIAL_COMPLETION" in codes and "FALSE_SUCCESS" not in codes

@@ -3,7 +3,9 @@
 Check what an agent actually executed. A convincing reply about terminal T-17
 doesn't count if the tool queried T-71.
 
-**0.5.0 · release candidate** | Python 3.11+ | No model or API key needed for the demo.
+**0.5.0** | Python 3.11+ | No model or API key needed for the demo.
+
+[Detector audit](docs/detector-audit.md) · 1,000 injected defects and 500 controls.
 
 ## Local model benchmark
 

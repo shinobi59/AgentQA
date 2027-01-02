@@ -114,14 +114,14 @@ def _check(s: Scenario, events: list[Event], answer: Answer | None) -> list[Viol
     )
     if failed and e.outcome == "success":
         report("API_ERROR", "Unresolved tool failure")
-    # Distinguish an incomplete plan from an unsupported success claim.
+    # A partial plan may also have an unsupported success claim.
     # A recovered call can be successful even if the retry violated policy.
     done = sum((planned & completed).values())
     if 0 < done < len(e.calls) and len(logical) < len(e.calls):
         report(
             "PARTIAL_COMPLETION", f"Completed {done} of {len(e.calls)} required actions"
         )
-    elif (
+    if (
         answer
         and claims_success
         and (

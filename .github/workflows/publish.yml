@@ -1,0 +1,24 @@
+name: Publish verified release to PyPI
+on: workflow_dispatch
+permissions: {}
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'shinobi59/AgentQA'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Fetch and verify the tested v0.5.0 distributions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir dist
+          cd dist
+          gh release download v0.5.0 --repo "$GITHUB_REPOSITORY" -p agentqa_trace-0.5.0-py3-none-any.whl -p agentqa_trace-0.5.0.tar.gz
+          sha256sum --check <<'HASHES'
+          1e13d155ec8ed62deb1b8ef1b83fa196e56f571d7d770f009033b9114664aa16  agentqa_trace-0.5.0-py3-none-any.whl
+          dd6a0e8046a83cfd6ead1014214f990346ffbc1b6c0f424f08afdfeb7618aa23  agentqa_trace-0.5.0.tar.gz
+          HASHES
+      - uses: pypa/gh-action-pypi-publish@release/v1
